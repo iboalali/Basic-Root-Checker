@@ -108,7 +108,7 @@ adb shell am start -n com.iboalali.basicrootchecker.debug/com.iboalali.basicroot
 
 A `google_apis` (never `*_playstore`) image is `userdebug`, so `adb root` succeeds and the shell becomes uid 0. **The app still sees nothing**, and no amount of relaxing the filesystem changes that. AOSP's `/system/xbin/su` serves only uid 0 and uid 2000 (`AID_SHELL`), and it enforces that *in the binary*: from an app uid it answers `su: not allowed`. Verified with SELinux permissive, with the binary at mode 4755, and with `/system/xbin` traversable: the refusal is unconditional. So `libsu`'s `Shell.isAppGrantedRoot()` cannot return true.
 
-Reaching `Rooted`, and with it `magisk -v` parsing and the privileged `/data/adb/magisk` probe, requires a real root provider in the ramdisk, from a tool such as `rootAVD`.
+Reaching `Rooted`, and with it `magisk -v` parsing and the privileged `/data/adb/magisk` probe, requires a real root provider in the ramdisk, from a tool such as `rootAVD`. The `BRC_api36_magisk` emulator has one: see [`rooted-emulator.md`](rooted-emulator.md).
 
 ### A setuid `su` cannot grant an app root either
 
