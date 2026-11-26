@@ -29,31 +29,31 @@
     },
     "internalInconsistency": "The export lists the dismissCount parameter while omitting supportCardDismissed, the only signal that carries it. That is another reason to treat the export as a hint, not an inventory.",
     "parametersInCodeButNotInExport": [
-      "platform (socialLinkClicked) - see panel 6.2, worth one verification query",
+      "platform (socialLinkClicked) - stored by TelemetryDeck as _platform, see panel 6.2",
       "code (billingUnavailable) - consistent with the signal itself being absent"
     ]
   },
   "sections": [
     {
       "name": "1. Root checking",
-      "description": "What the app exists to do. rootCheckStarted fires on the FAB tap, rootCheckCompleted carries the outcome, and rootProviderDetected only fires when a provider was actually identified.",
+      "description": "What the app exists to do. A check starts in one of two ways: rootCheckStarted fires on the FAB tap, rootRequested on the explicit root request. rootCheckCompleted carries the outcome of either, so it counts both starts, and rootProviderDetected only fires when a provider was actually identified.",
       "queries": [
         {
           "name": "1.1 Checks per week",
-          "description": "Volume and reach together. started and completed should track each other closely; a widening gap means checks are being abandoned or the check is failing before it reports.",
+          "description": "Volume and reach together. started is rootCheckStarted plus rootRequested, because rootCheckCompleted fires after both. started and completed should track each other closely (about 98.6% completed over 2026-08-28 to 2026-11-26); a widening gap means checks are being abandoned or the check is failing before it reports. devices counts FAB users only.",
           "query": {
             "queryType": "timeseries",
             "granularity": "week",
             "aggregations": [
               {
                 "type": "filtered",
-                "filter": { "type": "selector", "dimension": "type", "value": "rootCheckStarted" },
-                "aggregator": { "type": "eventCount", "name": "started" }
+                "filter": { "type": "in", "dimension": "type", "values": ["rootCheckStarted", "rootRequested"] },
+                "aggregator": { "type": "longSum", "fieldName": "count", "name": "started" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "rootCheckCompleted" },
-                "aggregator": { "type": "eventCount", "name": "completed" }
+                "aggregator": { "type": "longSum", "fieldName": "count", "name": "completed" }
               },
               {
                 "type": "filtered",
@@ -68,20 +68,20 @@
         },
         {
           "name": "1.2 Completion rate",
-          "description": "The ratio from 1.1 as a single percentage line. The two inputs are prefixed with _ so only the percentage shows in the chart.",
+          "description": "The ratio from 1.1 as a single percentage line. The two inputs are prefixed with _ so only the percentage shows in the chart. Counting rootCheckStarted alone as the denominator reads about 170%, because rootCheckCompleted also fires after rootRequested.",
           "query": {
             "queryType": "timeseries",
             "granularity": "week",
             "aggregations": [
               {
                 "type": "filtered",
-                "filter": { "type": "selector", "dimension": "type", "value": "rootCheckStarted" },
-                "aggregator": { "type": "eventCount", "name": "_started" }
+                "filter": { "type": "in", "dimension": "type", "values": ["rootCheckStarted", "rootRequested"] },
+                "aggregator": { "type": "longSum", "fieldName": "count", "name": "_started" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "rootCheckCompleted" },
-                "aggregator": { "type": "eventCount", "name": "_completed" }
+                "aggregator": { "type": "longSum", "fieldName": "count", "name": "_completed" }
               }
             ],
             "postAggregations": [
@@ -576,15 +576,15 @@
           }
         },
         {
-          "name": "6.2 Social links by platform (verify this one first)",
-          "description": "Expected values are email, mastodon, bluesky and website. Run this before trusting it: socialLinkClicked appears in both structural-data exports, but the platform parameter it carries appears in neither parameter list, while TelemetryDeck.Device.platform does. If this returns a single blank or missing row while 6.5 shows socialLinkClicked fires, the parameter is not queryable under that name and the fix is app-side, in Analytics.trackSocialLinkClicked, renaming it to something that cannot collide with the built-in dimension.",
+          "name": "6.2 Social links by platform",
+          "description": "Values are email, mastodon, bluesky and website. The app sends the parameter as platform, but TelemetryDeck reserves that name and stores it as _platform, so the panel must query _platform. Querying platform returns a single blank row.",
           "query": {
             "queryType": "topN",
             "granularity": "all",
             "threshold": 15,
-            "dimension": { "type": "default", "dimension": "platform", "outputName": "Platform" },
+            "dimension": { "type": "default", "dimension": "_platform", "outputName": "Platform" },
             "metric": { "type": "numeric", "metric": "taps" },
-            "aggregations": [{ "type": "eventCount", "name": "taps" }],
+            "aggregations": [{ "type": "longSum", "fieldName": "count", "name": "taps" }],
             "filter": { "type": "selector", "dimension": "type", "value": "socialLinkClicked" },
             "baseFilters": "thisApp",
             "appID": "613251CD-B223-443A-9583-3A18586FAB55"
@@ -642,7 +642,7 @@
         },
         {
           "name": "6.5 About screen taps per week",
-          "description": "All of the About screen's outbound taps on one line each, which also serves as the sanity check for 6.2: socialLinkClicked can be non-zero here even if its platform breakdown comes back empty.",
+          "description": "All of the About screen's outbound taps on one line each. socialLinks here should equal the sum of 6.2's rows.",
           "query": {
             "queryType": "timeseries",
             "granularity": "week",

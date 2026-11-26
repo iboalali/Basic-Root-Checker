@@ -20,9 +20,9 @@ Why test mode rather than the alternatives:
 
 Data caveat: signals ingested before v2.5 (2026-06-29) still count Test Lab and pre-launch traffic as production, so historical charts from before then read slightly high.
 
-## Open review: error channel and parameter cardinality
+## Review: error channel and parameter cardinality
 
-This needs a live 30-day pull from the TelemetryDeck dashboard or Insights API, which isn't available from this repo: rank signals by volume and by fires per user, then prune the noisy ones. Look at two things first:
+Rank signals by volume and by fires per user, then prune the noisy ones. The result of the 2026-11-26 pull is under [Audit findings](#audit-findings-2026-11-26). Look at two things first:
 
 1. **Error channel.** Audit the `Analytics.trackError` sites for *expected fallbacks* reported as errors. The candidates are the `RootHaptics` catch blocks (`haptic-*`) and the `RootChecker` filesystem probes (`probeSuBinary` / `probeMagiskPaths` `SecurityException`s, `probeMagiskMounts`). On locked-down devices or devices with odd actuators these can throw routinely and are *expected*, not bugs. If any is high-volume, demote it to a `Log` and drop it from the error channel. Also check that `TelemetryDeck.Error.message` doesn't carry high-cardinality or device-revealing strings.
 2. **Parameter cardinality.** `rootProviderDetected.version` and `otherAppClicked.packageName` are bounded (real root-manager versions; the curated catalog). Confirm nothing new carries an unbounded per-instance key.
@@ -116,8 +116,19 @@ The export also contradicts itself: it lists the `dismissCount` parameter while 
 
 **`Analytics.kt` is the source of truth for dashboard work.** Build panels from it, and use the export only to predict which panels have data yet. The panels are in [`telemetry-dashboard-queries.json`](./telemetry-dashboard-queries.json): 34 queries in seven sections, with the two data-quality levers above as section 7.
 
-## Open item: the `socialLinkClicked` `platform` parameter
+## `socialLinkClicked` `platform` is stored as `_platform`
 
-The 2026-08-27 export is the first with a populated `parameters` array (the 2026-06-29 one has `"parameters": []`, so it says nothing either way). Two parameters in the code are missing from it: `code` (`billingUnavailable`) and `platform` (`socialLinkClicked`). `code` is consistent with its signal never firing. `platform` is not: `socialLinkClicked` appears in **both** exports, so the signal is being ingested, and `platform` is its only parameter. `TelemetryDeck.Device.platform` is listed, so the name may collide with the built-in dimension.
+`platform` is a reserved name in TelemetryDeck, so the `platform` parameter `Analytics.trackSocialLinkClicked` sends is stored as **`_platform`**. Query `_platform`: it holds email, mastodon, bluesky and website with full history from 2.4 on. Querying `platform` returns one blank row, which is why the parameter looked missing from the structural-data export. No app-side rename is needed, and a rename would split the dimension.
 
-Verify with panel 6.2 before trusting any social-link breakdown. If it returns a blank or missing row while panel 6.5 shows `socialLinkClicked` firing, the parameter is not queryable under that name. The fix is then app-side in `Analytics.trackSocialLinkClicked`: rename it to something that cannot collide with the built-in dimension. Do not rename it before the query confirms the problem, because the rename splits the dimension and loses continuity with the data already there.
+## `rootCheckCompleted` counts two kinds of start
+
+`rootCheckCompleted` fires from `MainViewModel.applyResult`, which both `checkRoot` (`rootCheckStarted`) and `requestRoot` (`rootRequested`) reach. A completion rate must divide by the sum of the two. Dividing by `rootCheckStarted` alone reads about 170%. Over 2026-08-28 to 2026-11-26 the real rate was 98.6% (45,811 completed of 46,451 started).
+
+## Audit findings, 2026-11-26
+
+A 90-day production pull (2026-08-28 to 2026-11-26) settled the open review above:
+
+- **Error channel is clean.** 34 error events from 20 users. `probeMagiskMounts` is the only repeat (2.6: 14 events, 4 users), from devices where `/proc/self/mounts` is missing. That is an expected fallback, low enough to leave. 2.5 still carries device-revealing messages (raw intent strings on `ActivityNotFoundException`, "Can't open <url>"); 2.6 sends only exception class names, so those age out.
+- **Parameter cardinality is bounded.** No parameter carries a per-instance key.
+- **`tipProductsUnavailable` is the noisiest signal for its meaning** (4,938 events, 1,969 users). It fires on every foreground, because `GPlayBillingController` connects in `onStart`. 735 of the 795 users with `reason=empty` are in Russia, where Play billing is suspended. Response code 3 (billing unavailable) arrives through the product query, not the connection, so it shows up here as `reason=3` and `billingUnavailable` never fires.
+- **Three per-launch signals are 26% of the app's volume:** `hapticCapabilities` (18.2k), `appCatalogRefresh` (17.0k) and `deviceType` (15.4k) of about 197k. `hapticCapabilities` describes the device, which doesn't change, so it is the one to send less often if volume ever matters.
