@@ -177,7 +177,7 @@ class GPlayBillingController(context: Context) : BillingController {
                     onConnected()
                 } else {
                     Log.w(TAG, "Billing setup failed: ${result.responseCode} ${result.debugMessage}")
-                    Analytics.trackBillingUnavailable(result.responseCode.toString())
+                    Analytics.trackTipProductsUnavailable("setup_${result.responseCode}")
                     _productsLoadFailed.value = true
                 }
             }

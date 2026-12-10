@@ -1,6 +1,7 @@
 package com.iboalali.basicrootchecker
 
 import android.app.Application
+import android.os.Build
 import android.util.Log
 import com.iboalali.appcatalog.data.AppCatalogRepository
 import com.iboalali.appcatalog.data.CatalogAnalytics
@@ -90,5 +91,26 @@ class BasicRootCheckerApplication : Application() {
                 Analytics.resolveStartupPreference(applicationContext, enabled)
             }
         }
+
+        applicationScope.launch { reportHapticCapabilitiesOnce() }
+    }
+
+    /**
+     * The actuator capabilities change only with the hardware or the OS, so they are reported once
+     * per app version and Android version rather than on every launch. Nothing is recorded while
+     * telemetry is off, so opting in reports them on the next launch.
+     */
+    private suspend fun reportHapticCapabilitiesOnce() {
+        val preferences = UserPreferences(this)
+        val key = "${BuildConfig.VERSION_CODE}:${Build.VERSION.SDK_INT}"
+        val reportedFor =
+            runCatching {
+                    if (!preferences.telemetryEnabled.first()) return
+                    preferences.hapticCapabilitiesReportedFor.first()
+                }
+                .getOrNull()
+        if (reportedFor == key) return
+        rootHaptics.reportCapabilities()
+        runCatching { preferences.setHapticCapabilitiesReportedFor(key) }
     }
 }

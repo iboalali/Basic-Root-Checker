@@ -34,6 +34,9 @@ private const val SUPPORT_GATE_TAG = "SupportGate"
 
 /** Analytics label for tips started from the main screen's support card (vs. "settings"). */
 private const val TIP_SOURCE_SUPPORT_CARD = "support_card"
+private const val TRIGGER_CHECK = "check"
+private const val TRIGGER_REQUEST = "request"
+private const val TRIGGER_DEMO = "demo"
 
 enum class RootStatus {
     NOT_CHECKED,
@@ -134,7 +137,7 @@ class MainViewModel(
             if (hapticsOn) haptics.startCheckingRamp()
             Analytics.trackRootCheckStarted()
             val result = RootChecker.check(getApplication())
-            applyResult(result, hapticsOn)
+            applyResult(result, hapticsOn, TRIGGER_CHECK)
             // Review first, support card second, never both in one session (see SupportGate).
             maybeRequestReview(result)
             maybeShowSupportPrompt()
@@ -148,7 +151,7 @@ class MainViewModel(
             if (hapticsOn) haptics.startCheckingRamp()
             Analytics.trackRootRequested()
             val result = RootChecker.requestRoot(getApplication())
-            applyResult(result, hapticsOn)
+            applyResult(result, hapticsOn, TRIGGER_REQUEST)
             // Review first, support card second, never both in one session (see SupportGate).
             maybeRequestReview(result)
             maybeShowSupportPrompt()
@@ -314,7 +317,7 @@ class MainViewModel(
             startRootCheck()
             if (hapticsOn) haptics.startCheckingRamp()
             delay(1000)
-            applyResult(result, hapticsOn)
+            applyResult(result, hapticsOn, TRIGGER_DEMO)
         }
     }
 
@@ -343,7 +346,7 @@ class MainViewModel(
         val version: String?,
     )
 
-    private fun applyResult(result: RootResult, playHaptic: Boolean) {
+    private fun applyResult(result: RootResult, playHaptic: Boolean, trigger: String) {
         val resolved = when (result) {
             is RootResult.Rooted ->
                 ResolvedRoot(RootStatus.ROOTED, result.provider, result.manager, result.version)
@@ -362,7 +365,14 @@ class MainViewModel(
             )
         }
         SavedRootResult.save(savedStateHandle, _uiState.value)
-        Analytics.trackRootCheckResult(resolved.status.name)
+        val foundRoot =
+            resolved.status == RootStatus.ROOTED || resolved.status == RootStatus.NOT_GRANTED
+        Analytics.trackRootCheckResult(
+            resolved.status.name,
+            trigger,
+            provider = resolved.provider.name.takeIf { foundRoot },
+            manager = resolved.manager?.name,
+        )
         if (resolved.status == RootStatus.ROOTED) {
             Analytics.trackRootProvider(resolved.provider.name, resolved.manager?.name, resolved.version)
         }

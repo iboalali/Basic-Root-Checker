@@ -6,6 +6,7 @@ import com.iboalali.basicrootchecker.BuildConfig
 import com.iboalali.telemetry.TelemetryConfig
 import com.iboalali.telemetry.TelemetryController
 import com.telemetrydeck.sdk.TelemetryDeck
+import java.util.concurrent.ConcurrentHashMap
 
 const val ERROR_CATEGORY_THROWN_EXCEPTION = "thrown-exception"
 const val ERROR_CATEGORY_USER_INPUT = "user-input"
@@ -39,6 +40,8 @@ object Analytics {
     private const val TAG = "Analytics"
 
     @Volatile private var deviceTypeReported = false
+
+    private val tipProductFailuresReported = ConcurrentHashMap.newKeySet<String>()
 
     /**
      * Resolve the telemetry opt-out preference read asynchronously at startup: start the SDK if
@@ -155,11 +158,28 @@ object Analytics {
         TelemetryDeck.signal("appCatalogRefresh", params)
     }
 
-    fun trackRootCheckResult(result: String) = track {
-        TelemetryDeck.signal(
-            "rootCheckCompleted",
-            mapOf("result" to result),
-        )
+    /**
+     * A root check finished. [trigger] is how it started: `"check"` (the FAB, which never
+     * prompts), `"request"` (Request Root access, which shows the superuser prompt) or `"demo"`
+     * (the debug-only result picker). [provider] and [manager] are set only for a result that
+     * found root, granted or not, so a NOT_GRANTED result says which root solution withheld access
+     * and whether the user was asked.
+     */
+    fun trackRootCheckResult(
+        result: String,
+        trigger: String,
+        provider: String? = null,
+        manager: String? = null,
+    ) = track {
+        val params = buildMap {
+            put("result", result)
+            put("trigger", trigger)
+            if (provider != null) {
+                put("provider", provider)
+                put("manager", manager ?: provider)
+            }
+        }
+        TelemetryDeck.signal("rootCheckCompleted", params)
     }
 
     fun trackRootProvider(provider: String, manager: String?, version: String?) = track {
@@ -273,22 +293,28 @@ object Analytics {
         )
     }
 
-    /** Play Billing could not connect (e.g. no Play services). [code] is the response code. */
-    fun trackBillingUnavailable(code: String) = track {
-        TelemetryDeck.signal(
-            "billingUnavailable",
-            mapOf("code" to code),
-        )
+    /**
+     * The tip jar has nothing to offer. [reason] is the product query's Play response code,
+     * `"empty"` when the query succeeded but returned no products, or `"setup_<code>"` when Play
+     * Billing could not connect at all (e.g. no Play services).
+     *
+     * Once per process per reason. Billing reconnects on every return to the foreground, so the
+     * same failure would otherwise be reported each time the app is reopened.
+     */
+    fun trackTipProductsUnavailable(reason: String) {
+        if (!tipProductFailuresReported.add(reason)) return
+        track {
+            TelemetryDeck.signal(
+                "tipProductsUnavailable",
+                mapOf("reason" to reason),
+            )
+        }
     }
 
-    /** Tip products failed to load (query error, or none configured). */
-    fun trackTipProductsUnavailable(reason: String) = track {
-        TelemetryDeck.signal(
-            "tipProductsUnavailable",
-            mapOf("reason" to reason),
-        )
-    }
-
+    /**
+     * The device's actuator capabilities. Sent once per app version and Android version, by
+     * `BasicRootCheckerApplication`, because neither changes between launches.
+     */
     fun trackHapticCapabilities(
         hasVibrator: Boolean,
         primitiveClick: Boolean,

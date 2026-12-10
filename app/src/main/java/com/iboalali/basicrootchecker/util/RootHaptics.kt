@@ -34,6 +34,10 @@ class RootHaptics(context: Context) {
                 "primitiveClick=${c.primitiveClick} envelopeEffectsSupported=${c.envelopeEffects} " +
                 "amplitudeControl=${c.amplitudeControl} freqProfile=${c.frequencyProfile ?: "n/a"}",
         )
+    }
+
+    fun reportCapabilities() {
+        val c = haptics.capabilities
         Analytics.trackHapticCapabilities(
             c.hasVibrator,
             c.primitiveClick,

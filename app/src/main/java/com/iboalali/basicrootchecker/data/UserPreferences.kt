@@ -88,6 +88,21 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    /**
+     * The app and Android versions the haptic capabilities were last reported for, as
+     * `"<versionCode>:<sdkInt>"`, or null if they never were.
+     */
+    val hapticCapabilitiesReportedFor: Flow<String?> =
+        context.userSettingsDataStore.data.map { preferences ->
+            preferences[HAPTIC_CAPABILITIES_REPORTED_FOR]
+        }
+
+    suspend fun setHapticCapabilitiesReportedFor(key: String) {
+        context.userSettingsDataStore.edit { preferences ->
+            preferences[HAPTIC_CAPABILITIES_REPORTED_FOR] = key
+        }
+    }
+
     val lastSeenVersionCode: Flow<Int> =
         context.userSettingsDataStore.data.map { preferences ->
             preferences[LAST_SEEN_VERSION_CODE] ?: 0
@@ -267,6 +282,8 @@ class UserPreferences(private val context: Context) {
         private val THEME_MODE = stringPreferencesKey("theme_mode")
         private val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
         private val PENDING_TIP_TOKENS = stringSetPreferencesKey("pending_tip_tokens")
+        private val HAPTIC_CAPABILITIES_REPORTED_FOR =
+            stringPreferencesKey("haptic_capabilities_reported_for")
         private val LAST_ROOT_CHECK_AT = longPreferencesKey("last_root_check_at")
         private val LAST_ROOT_CHECK_STATUS = stringPreferencesKey("last_root_check_status")
         private val LAST_ROOT_CHECK_PROVIDER = stringPreferencesKey("last_root_check_provider")
