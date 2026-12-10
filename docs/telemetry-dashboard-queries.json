@@ -30,8 +30,7 @@
     },
     "internalInconsistency": "The export lists the dismissCount parameter while omitting supportCardDismissed, the only signal that carries it. That is another reason to treat the export as a hint, not an inventory.",
     "parametersInCodeButNotInExport": [
-      "platform (socialLinkClicked) - stored by TelemetryDeck as _platform, see panel 6.2",
-      "code (billingUnavailable) - consistent with the signal itself being absent"
+      "platform (socialLinkClicked) - stored by TelemetryDeck as _platform, see panel 6.2"
     ]
   },
   "sections": [
@@ -189,6 +188,37 @@
               { "type": "thetaSketch", "name": "devices", "fieldName": "clientUser" }
             ],
             "filter": { "type": "selector", "dimension": "type", "value": "rootRequested" },
+            "baseFilters": "thisApp",
+            "appID": "613251CD-B223-443A-9583-3A18586FAB55"
+          }
+        },
+        {
+          "name": "1.8 Not granted, by provider and trigger",
+          "description": "Why a check ends NOT_GRANTED. provider and manager name the root solution that withheld access (OTHER with manager OTHER means only an su binary was found). trigger is check for the FAB, which never prompts, and request for Request root access, which does: NOT_GRANTED after a request means the user denied or ignored the superuser prompt, while NOT_GRANTED after a check only means access was never granted before. The trigger, provider and manager parameters exist from the release after 2.6, so older completions group under a null row.",
+          "query": {
+            "queryType": "groupBy",
+            "granularity": "all",
+            "dimensions": [
+              { "type": "default", "dimension": "trigger", "outputName": "trigger" },
+              { "type": "default", "dimension": "provider", "outputName": "provider" },
+              { "type": "default", "dimension": "manager", "outputName": "manager" }
+            ],
+            "aggregations": [
+              { "type": "eventCount", "name": "Checks" },
+              { "type": "thetaSketch", "name": "Devices", "fieldName": "clientUser" }
+            ],
+            "filter": {
+              "type": "and",
+              "fields": [
+                { "type": "selector", "dimension": "type", "value": "rootCheckCompleted" },
+                { "type": "selector", "dimension": "result", "value": "NOT_GRANTED" }
+              ]
+            },
+            "limitSpec": {
+              "type": "default",
+              "columns": [{ "dimension": "Devices", "direction": "descending" }],
+              "limit": 30
+            },
             "baseFilters": "thisApp",
             "appID": "613251CD-B223-443A-9583-3A18586FAB55"
           }
@@ -360,32 +390,32 @@
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "tipJarOpened" },
-                "aggregator": { "type": "eventCount", "name": "opened" }
+                "aggregator": { "type": "longSum", "name": "opened", "fieldName": "count" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "tipSelected" },
-                "aggregator": { "type": "eventCount", "name": "selected" }
+                "aggregator": { "type": "longSum", "name": "selected", "fieldName": "count" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "tipPurchased" },
-                "aggregator": { "type": "eventCount", "name": "purchased" }
+                "aggregator": { "type": "longSum", "name": "purchased", "fieldName": "count" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "tipPending" },
-                "aggregator": { "type": "eventCount", "name": "pending" }
+                "aggregator": { "type": "longSum", "name": "pending", "fieldName": "count" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "tipCanceled" },
-                "aggregator": { "type": "eventCount", "name": "canceled" }
+                "aggregator": { "type": "longSum", "name": "canceled", "fieldName": "count" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "tipFailed" },
-                "aggregator": { "type": "eventCount", "name": "failed" }
+                "aggregator": { "type": "longSum", "name": "failed", "fieldName": "count" }
               }
             ],
             "filter": null,
@@ -416,7 +446,7 @@
         },
         {
           "name": "3.6 Billing not working",
-          "description": "Two separate faults in one section. tipProductsUnavailable reason is a Play response code or the string empty (products queried fine but none came back); billingUnavailable code is a connection failure, typically no Play services. Force isTestMode=False on this panel: a debug build's .debug applicationId means Play never returns tip products, so debug runs generate tipProductsUnavailable by design and would swamp the real cases.",
+          "description": "Why the tip jar has nothing to offer. reason is the product query's Play response code (3 is billing unavailable, common where Play billing is suspended), the string empty (the query worked but returned no products), or setup_<code> (Play Billing could not connect at all, typically no Play services). The signal fires once per process per reason, so the count is roughly affected sessions and the device count is the real reach. Releases up to 2.6 sent it on every return to the foreground and reported connection failures as a separate billingUnavailable signal, which never fired in production. Force isTestMode=False on this panel: a debug build's .debug applicationId means Play never returns tip products, so debug runs generate tipProductsUnavailable by design and would swamp the real cases.",
           "query": {
             "queryType": "topN",
             "granularity": "all",
@@ -434,17 +464,6 @@
                 { "type": "selector", "dimension": "isTestMode", "value": "False" }
               ]
             },
-            "baseFilters": "thisApp",
-            "appID": "613251CD-B223-443A-9583-3A18586FAB55"
-          },
-          "companionQuery": {
-            "queryType": "topN",
-            "granularity": "all",
-            "threshold": 15,
-            "dimension": { "type": "default", "dimension": "code", "outputName": "Billing response code" },
-            "metric": { "type": "numeric", "metric": "count" },
-            "aggregations": [{ "type": "eventCount", "name": "count" }],
-            "filter": { "type": "selector", "dimension": "type", "value": "billingUnavailable" },
             "baseFilters": "thisApp",
             "appID": "613251CD-B223-443A-9583-3A18586FAB55"
           }
@@ -465,17 +484,17 @@
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "reviewRequested" },
-                "aggregator": { "type": "eventCount", "name": "requested" }
+                "aggregator": { "type": "longSum", "name": "requested", "fieldName": "count" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "rateLinkClicked" },
-                "aggregator": { "type": "eventCount", "name": "rateLinkTapped" }
+                "aggregator": { "type": "longSum", "name": "rateLinkTapped", "fieldName": "count" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "reviewFlowFailed" },
-                "aggregator": { "type": "eventCount", "name": "flowFailed" }
+                "aggregator": { "type": "longSum", "name": "flowFailed", "fieldName": "count" }
               }
             ],
             "filter": null,
@@ -651,22 +670,22 @@
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "socialLinkClicked" },
-                "aggregator": { "type": "eventCount", "name": "socialLinks" }
+                "aggregator": { "type": "longSum", "name": "socialLinks", "fieldName": "count" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "otherAppClicked" },
-                "aggregator": { "type": "eventCount", "name": "otherApps" }
+                "aggregator": { "type": "longSum", "name": "otherApps", "fieldName": "count" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "privacyPolicyClicked" },
-                "aggregator": { "type": "eventCount", "name": "privacyPolicy" }
+                "aggregator": { "type": "longSum", "name": "privacyPolicy", "fieldName": "count" }
               },
               {
                 "type": "filtered",
                 "filter": { "type": "selector", "dimension": "type", "value": "rateLinkClicked" },
-                "aggregator": { "type": "eventCount", "name": "rateLink" }
+                "aggregator": { "type": "longSum", "name": "rateLink", "fieldName": "count" }
               }
             ],
             "filter": null,

@@ -38,6 +38,10 @@ Release builds on the developer's phones report as production, so every live das
 
 Confirmed by the developer on 2026-11-27. `clientUser` is hashed per app, so these ids apply to Basic Root Checker only. A reinstall gives a phone a new id: a production id running a build before its public release is the marker to look for. The other ids on these two models are in other countries and locales, so they are real users.
 
+## One auto-tapped session spikes the week of 2026-12-06
+
+On 2026-12-06 one fresh 2.6 install (SM-A057M, Android 15, pt-BR, `clientUser` `4c37fd3f…`) sent 15,326 `rootRequested` and 15,390 `rootCheckCompleted` (all NOT_GRANTED) in a single session, at a flat 2,475 per hour from 03:00 to 09:00 UTC. That is one request per check cycle, the fastest the app allows, which points to an auto-tapper rather than a person or an app loop: the button is the only caller of `requestRoot`. Its 30,788 signals are roughly three times a normal week, so event-count panels (1.1, 1.3, 1.7) spike that week while device counts and funnels are unaffected. The device is deliberately not in the exclusion filter above, which is for the developer's devices only.
+
 ## Review: error channel and parameter cardinality
 
 Rank signals by volume and by fires per user, then prune the noisy ones. The result of the 2026-11-26 pull is under [Audit findings](#audit-findings-2026-11-26). Look at two things first:
@@ -106,13 +110,13 @@ Reading the conversion:
   "aggregations": [
     { "type": "filtered",
       "filter": { "type": "selector", "dimension": "type", "value": "supportCardShown" },
-      "aggregator": { "type": "eventCount", "name": "shown" } },
+      "aggregator": { "type": "longSum", "name": "shown", "fieldName": "count" } },
     { "type": "filtered",
       "filter": { "type": "and", "fields": [
         { "type": "selector", "dimension": "type", "value": "tipJarOpened" },
         { "type": "selector", "dimension": "source", "value": "support_card" }
       ]},
-      "aggregator": { "type": "eventCount", "name": "opened" } }
+      "aggregator": { "type": "longSum", "name": "opened", "fieldName": "count" } }
   ],
   "filter": { "type": "selector", "dimension": "isTestMode", "value": "False" },
   "baseFilters": "thisApp", "appID": "613251CD-B223-443A-9583-3A18586FAB55"
@@ -132,7 +136,7 @@ In the 2026-08-27 export, eight signals in `Analytics.kt` were missing, for two 
 
 The export also contradicts itself: it lists the `dismissCount` parameter while omitting `supportCardDismissed`, the only signal that carries it.
 
-**`Analytics.kt` is the source of truth for dashboard work.** Build panels from it, and use the export only to predict which panels have data yet. The panels are in [`telemetry-dashboard-queries.json`](./telemetry-dashboard-queries.json): 34 queries in seven sections, with the two data-quality levers above as section 7.
+**`Analytics.kt` is the source of truth for dashboard work.** Build panels from it, and use the export only to predict which panels have data yet. The panels are in [`telemetry-dashboard-queries.json`](./telemetry-dashboard-queries.json): 35 queries in seven sections, with the two data-quality levers above as section 7.
 
 ## `socialLinkClicked` `platform` is stored as `_platform`
 
@@ -142,11 +146,15 @@ The export also contradicts itself: it lists the `dismissCount` parameter while 
 
 `rootCheckCompleted` fires from `MainViewModel.applyResult`, which both `checkRoot` (`rootCheckStarted`) and `requestRoot` (`rootRequested`) reach. A completion rate must divide by the sum of the two. Dividing by `rootCheckStarted` alone reads about 170%. Over 2026-08-28 to 2026-11-26 the real rate was 98.6% (45,811 completed of 46,451 started).
 
+From the release after 2.6, `rootCheckCompleted` also carries `trigger` (`check`, `request` or `demo`), so each kind of start can be matched to its own completions. On a ROOTED or NOT_GRANTED result it carries `provider` and `manager` too. That answers why a check ends NOT_GRANTED, which was 32% of checking devices in the audit: NOT_GRANTED after `trigger=request` means the user denied or ignored the superuser prompt, and after `trigger=check` it means access was never granted. Panel 1.8 reads it.
+
+Inside a `filtered` aggregation, count signals with `{"type":"longSum","fieldName":"count"}` and devices with `{"type":"thetaSketch","fieldName":"clientUser"}`. `eventCount` and `userCount` work only at the top level, and the API rejects them inside `filtered`.
+
 ## Audit findings, 2026-11-26
 
 A 90-day production pull (2026-08-28 to 2026-11-26) settled the open review above:
 
 - **Error channel is clean.** 34 error events from 20 users. `probeMagiskMounts` is the only repeat (2.6: 14 events, 4 users), from devices where `/proc/self/mounts` is missing. That is an expected fallback, low enough to leave. 2.5 still carries device-revealing messages (raw intent strings on `ActivityNotFoundException`, "Can't open <url>"); 2.6 sends only exception class names, so those age out.
 - **Parameter cardinality is bounded.** No parameter carries a per-instance key.
-- **`tipProductsUnavailable` is the noisiest signal for its meaning** (4,938 events, 1,969 users). It fires on every foreground, because `GPlayBillingController` connects in `onStart`. 735 of the 795 users with `reason=empty` are in Russia, where Play billing is suspended. Response code 3 (billing unavailable) arrives through the product query, not the connection, so it shows up here as `reason=3` and `billingUnavailable` never fires.
-- **Three per-launch signals are 26% of the app's volume:** `hapticCapabilities` (18.2k), `appCatalogRefresh` (17.0k) and `deviceType` (15.4k) of about 197k. `hapticCapabilities` describes the device, which doesn't change, so it is the one to send less often if volume ever matters.
+- **`tipProductsUnavailable` is the noisiest signal for its meaning** (4,938 events, 1,969 users). It fires on every foreground, because `GPlayBillingController` connects in `onStart`. 735 of the 795 users with `reason=empty` are in Russia, where Play billing is suspended. Response code 3 (billing unavailable) arrives through the product query, not the connection, so it shows up here as `reason=3` and `billingUnavailable` never fires. From the release after 2.6, `tipProductsUnavailable` fires once per process per reason, and a failed connection arrives as `reason=setup_<code>` in place of `billingUnavailable`.
+- **Three per-launch signals are 26% of the app's volume:** `hapticCapabilities` (18.2k), `appCatalogRefresh` (17.0k) and `deviceType` (15.4k) of about 197k. `hapticCapabilities` describes the device, which doesn't change, so from the release after 2.6 it is sent once per app version and Android version. `appCatalogRefresh` stays per launch. Over the 90 days to 2026-12-10, 12.3k of its 20.9k events were `updated` (about one per device), 7.3k were `not_modified`, and 1.3k were failures, mostly offline launches (`UnknownHostException`, `SocketTimeoutException`). Dropping `not_modified` would leave no denominator for the failure rate, and its values are a cross-repo contract.
