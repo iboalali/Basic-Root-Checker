@@ -9,6 +9,7 @@
     "timeRange": "No intervals are set, so the dashboard date picker drives the range. For the API add e.g. \"intervals\": [\"P90D/PT0S\"], or a relativeIntervals block.",
     "isTestModeCasing": "The bundled TQL reference shows both \"False\" and \"false\" for this dimension. \"False\" is what the queries already in telemetry-optimization.md use. If a filtered panel returns nothing, try the other casing before assuming the data is missing.",
     "signalNameDimension": "A signal's name lives in the \"type\" dimension, so every per-signal panel filters on type. Unique devices are a thetaSketch over clientUser; raw fires are eventCount.",
+    "ownDevices": "The live insights also AND in a filter that excludes the developer's own devices by clientUser. The ids and the filter are in telemetry-optimization.md; add it when pasting a panel.",
     "flavorScope": "Everything in sections 3, 4 and 5 is Google Play only. The foss flavor no-ops the tip jar, in-app review and in-app updates, so those panels describe part of the audience, not all of it."
   },
   "inventoryNotes": {

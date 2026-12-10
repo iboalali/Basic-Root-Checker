@@ -20,6 +20,24 @@ Why test mode rather than the alternatives:
 
 Data caveat: signals ingested before v2.5 (2026-06-29) still count Test Lab and pre-launch traffic as production, so historical charts from before then read slightly high.
 
+## The developer's own devices are excluded by id
+
+Release builds on the developer's phones report as production, so every live dashboard insight ANDs in this filter, and every query for reported numbers should too:
+
+```json
+{ "type": "not", "field": { "type": "in", "dimension": "clientUser", "values": [
+  "9cbd08c48d2018df47ecf9b592cd5e148748bb0a8fd9ec00d9bcb80f103e7242",
+  "80509c2d5bf1f93ff1e27e4c03e036a7ae5525f6c114f9426f2b4fd1ca99b25f"
+] } }
+```
+
+| `clientUser` | Device | Seen | Why it is the developer's |
+|---|---|---|---|
+| `9cbd08c4…` | Pixel 9 Pro XL (komodo) | 2026-04-26 to 2026-08-12 | Ran 2.0 vc43 five days before 2.0's public release, and the internal 2.3.1 and 2.3.2 builds; Berlin time zone, English (Germany) locale |
+| `80509c2d…` | Pixel 11 Pro XL (kodiak) | 2026-08-20 to 2026-08-28 | Appears eight days after the Pixel 9 id stops, on Berlin time |
+
+Confirmed by the developer on 2026-11-27. `clientUser` is hashed per app, so these ids apply to Basic Root Checker only. A reinstall gives a phone a new id: a production id running a build before its public release is the marker to look for. The other ids on these two models are in other countries and locales, so they are real users.
+
 ## Review: error channel and parameter cardinality
 
 Rank signals by volume and by fires per user, then prune the noisy ones. The result of the 2026-11-26 pull is under [Audit findings](#audit-findings-2026-11-26). Look at two things first:
