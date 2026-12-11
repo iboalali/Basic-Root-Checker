@@ -10,3 +10,10 @@
 -keepclasseswithmembers class * {
     @androidx.appfunctions.AppFunctionDeclaration <methods>;
 }
+
+# Android XR. com.google.ar:impress (pulled in by androidx.xr.compose) references the XR extensions
+# library, which the headset's system image provides at runtime. The merged manifest declares it as
+# an optional <uses-library android:name="com.android.extensions.xr">, so it is absent from the
+# compile classpath and R8 fails the release build on the missing classes.
+-dontwarn com.android.extensions.xr.**
+-dontwarn android.extensions.xr.**

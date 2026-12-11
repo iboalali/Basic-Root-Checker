@@ -1,6 +1,6 @@
 # Android XR integration plan
 
-Status: planned, not started. Nothing below exists in code yet.
+Status: step 1 (dependency spike) done on branch `xr-dependency-spike`. The libraries are declared, but no XR UI exists in code yet.
 
 ## Goal
 
@@ -39,6 +39,32 @@ What to check after the bump:
 
 - The shared AARs (`com.iboalali.ui:menu`, `com.iboalali.ui:licences`, `com.iboalali.nav3:overlay`, `com.iboalali.appcatalog:ui`) are compiled against Material 3 `1.4.x`. Build both flavors and run them.
 - Screenshot references may shift. Review the diffs from `validateGplayDebugScreenshotTest` before running `updateGplayDebugScreenshotTest`.
+
+### What the libraries cost
+
+Measured on 2026-12-11 against `v2.6`, after R8:
+
+| | Before | After |
+|---|---|---|
+| Universal `gplay` release APK | 3.86 MB | 35.5 MB |
+| Phone download, arm64 split (gzip estimate of native code and DEX) | ~2.6 MB | ~5.9 MB |
+| Native code installed on an arm64 device | 20 KB | 7.8 MB |
+
+Almost all of it is native code that `androidx.xr.scenecore` brings in: `com.google.ar:impress` (the 3D renderer behind spatial panels, 6.4 MB on arm64), plus the OpenXR and ARCore runtimes. R8 removes nearly all the new JVM code (about 130 KB compressed). None of it can be excluded without breaking Compose for XR, and every phone user pays for it. A dynamic feature module delivered only to XR devices would avoid that, at the cost of more build work. Measure that before adopting it.
+
+Other effects of the spike:
+
+- **R8 needs two `-dontwarn` rules** for `com.android.extensions.xr.**` and `android.extensions.xr.**`. The headset's system image provides that library, and the merged manifest declares it as an optional `<uses-library>`. See `app/proguard-rules.pro`.
+- **Material 3 `1.5.0-beta02` changes nothing visible.** `validateGplayDebugScreenshotTest` passed all 177 references. Both flavors' unit tests pass, and the existing Home Space UI (overflow menu, Settings overlay, dialogs) behaves as before on the `XR_Headset` emulator.
+- **`androidx.media3` arrives transitively** through `scenecore`. R8 strips it, since nothing uses it.
+
+### The foss flavor and ARCore
+
+`androidx.xr.arcore:arcore` depends on two perception backends: `arcore-openxr` for headsets and `arcore-play-services` for phones. The second pulls in `com.google.ar:core`, the client for Google Play Services for AR, which is under the proprietary ARCore Additional Terms of Service. That breaks the `foss` flavor's "no Google services" promise, so `app/build.gradle.kts` excludes `arcore-play-services` from every `foss` configuration.
+
+This is safe because `androidx.xr.runtime.Session` picks its perception runtime from a fixed list of factory class names (OpenXR, Play Services, a test fake, a stub) and uses whichever is present and matches the device. Without the Play Services factory, a headset uses OpenXR and a phone gets the stub. The app uses no AR features (planes, anchors, camera), so it loses nothing. Verified on 2026-12-11: a `foss` debug build created a session on the `XR_Headset` emulator, entered Full Space (`FULL_SPACE_MANAGED`, `isSpatialUiEnabled` true) and rendered inside a `SpatialPanel` without crashing.
+
+`com.google.ar:impress` stays in `foss`. It is Apache 2.0, it comes from `maven.google.com`, and it talks to no Google service. F-Droid's scanner flags neither it nor `com.google.ar:core`, and accepts prebuilt dependencies from `google()`.
 
 ### Alpha API hygiene
 
@@ -132,6 +158,7 @@ Ownership in `ui/AppRoot.kt` does not change: one `SnackbarHost` and one collect
 
 ## Testing
 
+- **Input in Full Space:** `adb shell input tap` moves the viewpoint instead of hitting a spatial panel, so Full Space interaction has to be tested by hand in the emulator window.
 - **On device:** the `XR_Headset` emulator (`system-images;android-34;google-xr;x86_64`, 7.0.0) with `-gpu host`. On this host (Radeon 860M, Mesa 26.2.4, kernel 7.0.0-48, emulator 37.3.10) it boots in about 30 seconds and ran 26 minutes of mixed use on 2026-12-10 without a crash. Claim it with `devicelease` like any other emulator.
 - **Screenshot tests:** Layoutlib has no XR session, so `isSpatialUiEnabled` is false and the tests cover the flat layout. Guard the XR path so no Layoutlib preview reaches `Subspace`.
 - **Baseline Profile:** the journeys run on a phone and the `tabletApi36` managed device, so the Full Space path stays unprofiled. That is acceptable for a mode entered by an explicit toggle.

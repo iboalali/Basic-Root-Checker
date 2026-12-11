@@ -127,6 +127,15 @@ tasks.withType<Test>().matching { it.name.endsWith("ScreenshotTest") }.configure
     maxHeapSize = "4g"
 }
 
+// The foss flavor ships no Google services. androidx.xr.arcore:arcore-play-services is the phone AR
+// backend and the only path to com.google.ar:core, the Google Play Services for AR client, which is
+// under the proprietary ARCore Additional Terms of Service. The XR Session picks its perception
+// runtime from whichever factories are on the classpath, so a headset still gets the OpenXR backend
+// and a phone the stub.
+configurations.matching { it.name.startsWith("foss") }.configureEach {
+    exclude(group = "androidx.xr.arcore", module = "arcore-play-services")
+}
+
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
@@ -143,6 +152,10 @@ dependencies {
     // Window size class (currentWindowAdaptiveInfoV2), which gates the large-screen detail overlay.
     implementation(libs.androidx.compose.material3.adaptive)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    // Android XR: Full Space panels and the spatial Material 3 components (docs/xr-integration.md).
+    implementation(libs.androidx.xr.compose)
+    implementation(libs.androidx.xr.compose.material3)
 
     // Lifecycle
     implementation(libs.androidx.lifecycle.viewmodel.compose)
