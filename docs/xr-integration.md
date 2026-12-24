@@ -141,7 +141,20 @@ Everything that touches the XR libraries is in `ui/xr/`, apart from the capabili
 
 - **A run on a real headset.**
 - **Moving a panel by hand,** then opening and closing Settings. The main panel is never recreated and its layout position never changes, so it is expected to stay, but the emulator offers no way to script a drag.
-- **Store listing:** XR screenshots, and a Play Console check that the app is not opted out of XR distribution.
+- **Store listing:** upload the XR screenshots by hand (see below), and check in the Play Console that the app is not opted out of XR distribution.
+
+## Store screenshots
+
+`Play Store/XR Screenshots/<language>/` holds four JPEG files per language, 2552×1595 (8:5). Play asks for 4 to 8 screenshots at 8:5, at least 1920×1200, up to 8 MB each. Upload them in this order: `MainRootedShot`, `MainNotCheckedShot`, `SettingsShot`, `HomeSpaceShot`.
+
+The upload is manual, in the Play Console's Android XR section of the store listing: `gplay images` has no image type for Android XR. The folder is separate from `Play Store/Generated Screenshots/`, because the export script empties a version folder before it writes, and the uploader only knows phones and tablets.
+
+They are captured on the `XR_Headset` emulator, since Layoutlib cannot render Full Space. To capture them again, make a throwaway clone and change two things there:
+
+- Replace "Basic Root Checker (Debug)" with "Basic Root Checker" in `app/src/debug/res/values*/strings.xml`.
+- Give the `SpatialBox` in `SpatialDetailSceneStrategy` an offset. The emulator's viewpoint cannot be moved from a script, and the two panels are wider than its view. `z = -185.dp` fits the main panel. With a detail panel, use `z = -270.dp` and `x = -(DetailPanelWidth + PanelGap) / 2 - 45.dp`. The result looks the same as standing farther back.
+
+Launch the debug build with the extras of `DemoDeviceOverride` and `DemoRootOverride` (device "Android XR headset", model `xr_headset`, Magisk 29.0), which also hides the debug controls. Set the language with `cmd locale set-app-locales`, switch the emulator to light theme before the launch, and crop the square capture to 8:5.
 
 ## Testing
 
