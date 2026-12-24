@@ -86,6 +86,7 @@
     <string name="content_description_model_name">Model Name</string>
     <string name="content_description_android_version">Android Version</string>
     <string name="content_description_more_options">More options</string>
+    <string name="content_description_full_space">Immersive view</string>
     <string name="content_description_navigate_up">Navigate up</string>
     <string name="content_description_close">Close</string>
     <string name="content_description_dismiss_dialog">Dismiss dialog</string>

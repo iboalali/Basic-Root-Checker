@@ -231,7 +231,7 @@
       "queries": [
         {
           "name": "2.1 Form factor by window width",
-          "description": "deviceType is one-shot per process, so eventCount here is roughly cold starts and the device count is the real audience split. formFactor is phone or tablet from the stable smallest width; widthSizeClass is compact, medium or expanded at launch. The expanded row is exactly the audience that gets the large-screen detail overlay, so it is the number that justifies the tabletApi36 Baseline Profile device.",
+          "description": "deviceType is one-shot per process, so eventCount here is roughly cold starts and the device count is the real audience split. formFactor is xr for an Android XR headset (reported as tablet up to 2.6), else phone or tablet from the stable smallest width; widthSizeClass is compact, medium or expanded at launch. The expanded row is exactly the audience that gets the large-screen detail overlay, so it is the number that justifies the tabletApi36 Baseline Profile device.",
           "query": {
             "queryType": "groupBy",
             "granularity": "all",

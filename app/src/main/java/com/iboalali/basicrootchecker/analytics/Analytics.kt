@@ -336,13 +336,22 @@ object Analytics {
     }
 
     /**
+     * The user moved the app between Android XR's spaces. [space] is `"full"` (the app owns the
+     * space and its screens are panels) or `"home"` (a flat window). A launch reports nothing,
+     * because the app always starts in Home Space.
+     */
+    fun trackXrSpaceChanged(space: String) = track {
+        TelemetryDeck.signal("xrSpaceChanged", mapOf("space" to space))
+    }
+
+    /**
      * One-shot per cold start: the device form factor, so the tablet / large-screen audience can be
      * sized (e.g. to decide whether the Baseline Profile should also cover the expanded-width
      * overlay path). Idempotent within a process: only the first call emits, so a rotation,
      * fold/unfold, or resize after launch can't inflate the count.
      *
-     * - [formFactor]: "phone" or "tablet", from the device's stable smallest width (≥600dp =
-     *   tablet).
+     * - [formFactor]: "xr" for an Android XR headset, else "phone" or "tablet", from the device's
+     *   stable smallest width (≥600dp = tablet).
      * - [widthSizeClass]: the launch-time window width class: "compact", "medium", or "expanded".
      *   "expanded" (≥840dp) is exactly when the secondary screens open as an overlay; a foldable
      *   registers by its posture at launch (folded ≈ compact, unfolded ≈ expanded).

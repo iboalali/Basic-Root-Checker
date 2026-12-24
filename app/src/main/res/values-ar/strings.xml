@@ -68,6 +68,7 @@
     <string name="content_description_model_name">اسم الطراز</string>
     <string name="content_description_android_version">إصدار أندرويد</string>
     <string name="content_description_more_options">خيارات إضافية</string>
+    <string name="content_description_full_space">العرض الغامر</string>
     <string name="content_description_navigate_up">التنقل إلى الأعلى</string>
     <string name="content_description_close">إغلاق</string>
     <string name="content_description_dismiss_dialog">إغلاق مربع الحوار</string>
