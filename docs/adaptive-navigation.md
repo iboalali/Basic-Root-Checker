@@ -42,6 +42,8 @@ The scene is a **named class with value-based `equals`/`hashCode`**, not an anon
 
 `DetailCard` is a deliberately **stateless visual**. It owns no motion and takes a `scrimAlpha` lambda and a `cardModifier`. So the live overlay and the screenshot test (which renders the resting open state with the defaults) share one composable, and the committed baseline stays representative.
 
+In dark theme the card carries a 1dp `outlineVariant` border, drawn over its content, and the scrim is stronger (`DetailCardDefaults`). A hosted screen's top app bar paints the plain `surface` color, which is also the color of the main screen behind the card, so without the border the top edge disappears.
+
 ### Motion: a container transform with exactly two drivers
 
 `DetailMorphState` holds both.

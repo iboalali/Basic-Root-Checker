@@ -12,7 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Anonymous usage data is sent less often: the vibration hardware report goes once per app and Android version instead of on every launch, and a tip jar that cannot load reports that once per session instead of every time the app is reopened. A check that finds root without access now records which root manager withheld it and whether the superuser prompt was shown, so detection can be improved where it falls short. Turning off **Share anonymous usage data** in Settings still stops all of it.
-- Dependency refresh: Android Gradle plugin 9.5.1, Gradle 9.9.0, Kotlin 2.4.21, KSP 2.3.13, AppFunctions 1.0.0-rc01, Android-Shared 1.7.3, TelemetryDeck 7.3.1, kotlinx.serialization 1.12.0, DataStore 1.3.0, AndroidX Annotation 1.11.0, Core 1.19.1, Navigation 3 1.2.1, UI Automator 2.4.1, Coil 3.6.3, OkHttp 5.5.1 and DeviceMarketingNames 1.0.11. No user-visible changes.
+- Dependency refresh: Android Gradle plugin 9.5.3, Gradle 9.9.3, Kotlin 2.5.0, KSP 2.3.15, Compose BOM 2026.12.00 (Material 3 1.5.0), AppFunctions 1.0.0-rc01, Android-Shared 1.8.2, TelemetryDeck 7.3.1, kotlinx.serialization 1.13.0, DataStore 1.3.0, AndroidX Annotation 1.11.0, Core 1.19.1, Lifecycle 2.11.1, Navigation 3 1.2.2, UI Automator 2.4.1, Coil 3.6.3, OkHttp 5.5.1 and DeviceMarketingNames 1.0.11. No user-visible changes.
+
+### Fixed
+- On tablets and other large screens in **dark theme**, the edge of the Settings, About and Licenses card blended into the screen behind it. The card now has a thin outline, and the screen behind it is dimmed more.
 
 ## [2.6] - 2026-10-27
 

@@ -36,7 +36,7 @@ App-specific additions to that list:
 | Root-provider detection coverage, gaps and emulator recipes | [`docs/root-provider-detection-gaps.md`](docs/root-provider-detection-gaps.md) |
 | The rooted Magisk emulator: what it is, restoring it after a wipe, rebuilding it | [`docs/rooted-emulator.md`](docs/rooted-emulator.md) |
 | Open bugs from code review, with fix directions | [`docs/known-bugs.md`](docs/known-bugs.md) |
-| Android XR: Full Space panels, the rules for dialogs, menus and panels there, the Material 3 beta it forces | [`docs/xr-integration.md`](docs/xr-integration.md) |
+| Android XR: Full Space panels, the rules for dialogs, menus and panels there, what the libraries cost | [`docs/xr-integration.md`](docs/xr-integration.md) |
 | Per-device haptic capability data | [`docs/haptic-capability-queries.json`](docs/haptic-capability-queries.json) |
 | Every place a new language has to be named | [`docs/adding-a-locale.md`](docs/adding-a-locale.md) |
 | Translation notes | [`docs/russian-translation-notes.md`](docs/russian-translation-notes.md), [`docs/spanish-translation-notes.md`](docs/spanish-translation-notes.md), [`docs/dutch-translation-notes.md`](docs/dutch-translation-notes.md), [`docs/chinese-translation-notes.md`](docs/chinese-translation-notes.md), [`docs/malay-translation-notes.md`](docs/malay-translation-notes.md), [`docs/tamil-translation-notes.md`](docs/tamil-translation-notes.md) |

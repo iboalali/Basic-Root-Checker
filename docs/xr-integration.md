@@ -17,28 +17,13 @@ Versions verified against Google Maven on 2026-12-10.
 
 Release notes: [xr-compose](https://developer.android.com/jetpack/androidx/releases/xr-compose), [xr-compose-material3](https://developer.android.com/jetpack/androidx/releases/xr-compose-material3).
 
-Requirements the app already meets: minSdk 24, compile SDK 37.2 (Compose for XR needs 37.1 or higher), Kotlin 2.4.21 (the XR libraries need 2.2 or higher).
+Requirements the app already meets: minSdk 24, compile SDK 37.2 (Compose for XR needs 37.1 or higher), Kotlin (the XR libraries need 2.2 or higher).
 
 SceneCore entities, 3D models and ARCore are out of scope.
 
-### Material 3 moves to a beta, app-wide
+### Material 3 comes from the Compose BOM
 
-`androidx.xr.compose.material3:material3:1.0.0-alpha18` depends on:
-
-| Dependency | Required | Resolved without it |
-|---|---|---|
-| `androidx.compose.material3:material3` | `1.5.0-beta02` | `1.4.0` (Compose BOM `2026.09.00`) |
-| `androidx.compose.material3:material3-adaptive-navigation-suite` | `1.5.0-beta02` | not a dependency |
-| `androidx.compose.material3.adaptive:adaptive`, `adaptive-layout` | `1.3.0` | `1.3.0` |
-| `androidx.xr.compose:compose` | `1.0.0-beta02` | raised to `1.0.0-rc01` by the direct declaration |
-| `androidx.compose.ui:ui-unit` | `1.12.1` | `1.12.1` |
-
-Gradle resolves to the highest requested version, so every screen on every device runs Material 3 `1.5.0-beta02`, not only the XR path. This is accepted. Pin `material3` to `1.5.0-beta02` explicitly in `gradle/libs.versions.toml`, so the version is a deliberate choice rather than a transitive one.
-
-What to check after the bump:
-
-- The shared AARs (`com.iboalali.ui:menu`, `com.iboalali.ui:licences`, `com.iboalali.nav3:overlay`, `com.iboalali.appcatalog:ui`) are compiled against Material 3 `1.4.x`. Build both flavors and run them.
-- Screenshot references may shift. Review the diffs from `validateGplayDebugScreenshotTest` before running `updateGplayDebugScreenshotTest`.
+`androidx.xr.compose.material3:material3:1.0.0-alpha18` requires `androidx.compose.material3:material3` `1.5.0-beta02` or newer, and Gradle resolves to the highest requested version for every screen on every device, not only the XR path. Compose BOM `2026.12.00` brings the stable `1.5.0`, so no separate pin is needed. A later Material 3 for XR alpha can require a Material 3 beta again. Check the resolved version after every bump, because such a beta would reach every user.
 
 ### What the libraries cost
 
@@ -55,7 +40,7 @@ Almost all of it is native code that `androidx.xr.scenecore` brings in: `com.goo
 Other effects of the spike:
 
 - **R8 needs the headset's system interfaces at build time.** They come from `com.android.extensions.xr:extensions-xr`, a set of stubs declared `compileOnly`, so nothing extra is packaged. The headset's system image provides the real library, and the merged manifest declares it as an optional `<uses-library>`. Do not replace this with `-dontwarn` rules: the build passes, but R8 then renames `Consumer.accept`, which the system calls, and the release build crashes at launch on a headset with an `AbstractMethodError`. Debug builds never show it, so run the release build on the XR emulator after every change to the XR libraries.
-- **Material 3 `1.5.0-beta02` changes nothing visible.** `validateGplayDebugScreenshotTest` passed all 177 references. Both flavors' unit tests pass, and the existing Home Space UI (overflow menu, Settings overlay, dialogs) behaves as before on the `XR_Headset` emulator.
+- **Material 3 `1.5.0` changes nothing visible.** `validateGplayDebugScreenshotTest` passes all 177 references.
 - **`androidx.media3` arrives transitively** through `scenecore`. R8 strips it, since nothing uses it.
 
 ### The foss flavor and ARCore
@@ -129,7 +114,7 @@ In Full Space the activity's own window is hidden, and so is every ordinary `Dia
 
 ### Home Space: the overlay stays
 
-Home Space is a 1024×640dp window, so the overlay card is the right presentation there. In dark theme the card, its rows and the main screen's cards are close in tone, and the card's edge disappears into the content behind it. Give the card a clearly distinct elevation or tone in dark theme. That change lives in `com.iboalali.nav3:overlay` and reaches Billboard too.
+Home Space is a 1024×640dp window, so the overlay card is the right presentation there. It cannot be lifted toward the user: Home Space has no spatial elevation, and `SpatialElevation` and `SpatialDialog` draw flat there. In dark theme the card's edge is marked by an outline and a stronger scrim, both from `com.iboalali.nav3:overlay`.
 
 ## Component mapping in Full Space
 
@@ -145,7 +130,7 @@ Home Space is a 1024×640dp window, so the overlay card is the right presentatio
 
 ## Where the code lives
 
-Everything that touches the XR libraries is in `ui/xr/`, apart from the capability reads in `navigation/AppNavigation.kt`. `SpatialDetailSceneStrategy` stays in this repo while no other app uses it. If Billboard adopts it, move it to a module of its own in Android-Shared, so that `:overlay` stays free of the XR libraries and the Material 3 beta.
+Everything that touches the XR libraries is in `ui/xr/`, apart from the capability reads in `navigation/AppNavigation.kt`. `SpatialDetailSceneStrategy` stays in this repo while no other app uses it. If Billboard adopts it, move it to a module of its own in Android-Shared, so that `:overlay` stays free of the XR libraries.
 
 ## Telemetry
 
@@ -156,9 +141,7 @@ Everything that touches the XR libraries is in `ui/xr/`, apart from the capabili
 
 - **A run on a real headset.**
 - **Moving a panel by hand,** then opening and closing Settings. The main panel is never recreated and its layout position never changes, so it is expected to stay, but the emulator offers no way to script a drag.
-- **Contrast of the overlay card in Home Space.** In dark theme its edge disappears into the content behind it. The fix belongs in `com.iboalali.nav3:overlay` and reaches Billboard and every tablet too.
 - **Store listing:** XR screenshots, and a Play Console check that the app is not opted out of XR distribution.
-- **Release timing:** the XR libraries put a Material 3 beta in front of every user, so wait for a stable `1.5.0`.
 
 ## Testing
 
