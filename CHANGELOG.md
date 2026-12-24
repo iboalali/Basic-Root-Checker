@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Android XR headsets**: a new button in the top bar opens the app in an immersive view, where the main screen floats in front of you and Settings, About and Licenses open in a second panel beside it. The same button takes you back to the ordinary window. Phones and tablets look and work as before.
+
 ### Changed
 - Anonymous usage data is sent less often: the vibration hardware report goes once per app and Android version instead of on every launch, and a tip jar that cannot load reports that once per session instead of every time the app is reopened. A check that finds root without access now records which root manager withheld it and whether the superuser prompt was shown, so detection can be improved where it falls short. Turning off **Share anonymous usage data** in Settings still stops all of it.
 - Dependency refresh: Android Gradle plugin 9.5.1, Gradle 9.9.0, Kotlin 2.4.21, KSP 2.3.13, AppFunctions 1.0.0-rc01, Android-Shared 1.7.3, TelemetryDeck 7.3.1, kotlinx.serialization 1.12.0, DataStore 1.3.0, AndroidX Annotation 1.11.0, Core 1.19.1, Navigation 3 1.2.1, UI Automator 2.4.1, Coil 3.6.3, OkHttp 5.5.1 and DeviceMarketingNames 1.0.11. No user-visible changes.

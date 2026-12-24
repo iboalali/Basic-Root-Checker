@@ -145,7 +145,7 @@ TelemetryDeck starts **asynchronously** in `BasicRootCheckerApplication.onCreate
 
 The Settings toggle goes through `Analytics.setEnabled(context, enabled)`. It takes a `Context` because **opting in has to be able to start the SDK**: a session that launched opted out never started it.
 
-`trackDeviceType` is **one-shot per process** (a `@Volatile` flag), so rotations, folds and resizes can't inflate the count.
+`trackDeviceType` is **one-shot per process** (a `@Volatile` flag), so rotations, folds and resizes can't inflate the count. `trackXrSpaceChanged` reports each switch between Android XR's Home Space and Full Space.
 
 **Synthetic traffic is flagged as test mode, not dropped.** `com.iboalali.telemetry:core`'s `TestTraffic` detects **Firebase Test Lab** and the **Play Console pre-launch report** robot, and `TelemetryController` feeds it into TelemetryDeck's `testMode` alongside `BuildConfig.DEBUG`. The documented `firebase.test.lab` setting alone reads back null on much of the pre-launch pool, so the detector also checks emulator fingerprints, all three settings namespaces (not just `System`), a spoofed-farm signature (a Pixel hardware codename on a non-Google device), and `ActivityManager.isUserAMonkey()`. Probing **fails open** (any read error counts as a real user), pinned by a test in the shared module. Why test mode and not a query filter or a client-side drop: [`telemetry-optimization.md`](telemetry-optimization.md).
 

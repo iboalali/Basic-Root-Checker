@@ -71,6 +71,7 @@
     <string name="content_description_model_name">型号名称</string>
     <string name="content_description_android_version">Android 版本</string>
     <string name="content_description_more_options">更多选项</string>
+    <string name="content_description_full_space">沉浸式视图</string>
     <string name="content_description_navigate_up">向上导航</string>
     <string name="content_description_close">关闭</string>
     <string name="content_description_dismiss_dialog">关闭对话框</string>

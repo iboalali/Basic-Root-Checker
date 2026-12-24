@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +29,7 @@ import com.iboalali.basicrootchecker.R
 import com.iboalali.basicrootchecker.billing.TipProduct
 import com.iboalali.basicrootchecker.billing.TipTier
 import com.iboalali.basicrootchecker.ui.theme.BasicRootCheckerTheme
+import com.iboalali.basicrootchecker.ui.xr.AppAlertDialog
 import com.iboalali.haptics.compose.rememberHapticClick
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -51,7 +51,7 @@ internal fun TipJarDialog(
     onDismiss: () -> Unit,
 ) {
     LaunchedEffect(Unit) { if (products.isEmpty() && loadFailed) onRetry() }
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tip_jar_dialog_title)) },
         text = {
@@ -134,8 +134,8 @@ private fun TipJarTiers(
 }
 
 /**
- * Mimics the [AlertDialog] surface so the tip-jar layout renders in the IDE preview. A real
- * [AlertDialog] draws inside a [androidx.compose.ui.window.Dialog] window, which the Compose
+ * Mimics the [AppAlertDialog] surface so the tip-jar layout renders in the IDE preview. A real
+ * [AppAlertDialog] draws inside a [androidx.compose.ui.window.Dialog] window, which the Compose
  * preview renderer shows as blank, so the preview reuses [TipJarTiers] inside a plain
  * dialog-shaped [Surface] instead.
  */

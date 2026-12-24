@@ -2,8 +2,10 @@ package com.iboalali.basicrootchecker.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -26,6 +29,7 @@ import com.iboalali.basicrootchecker.R
 import com.iboalali.basicrootchecker.billing.TipEvent
 import com.iboalali.basicrootchecker.billing.TipTier
 import com.iboalali.basicrootchecker.navigation.AppNavigation
+import com.iboalali.basicrootchecker.ui.xr.isFullSpace
 import com.iboalali.nav3.overlay.LocalDetailAnchors
 import com.iboalali.nav3.overlay.rememberDetailAnchorState
 import kotlinx.coroutines.flow.Flow
@@ -75,6 +79,20 @@ fun AppRoot(tipCleared: Flow<TipTier>, tipEvents: Flow<TipEvent>) {
         }
     }
 
+    // One host state and one place that draws it: this window, or in XR Full Space the main panel,
+    // because the window is hidden there.
+    val tipSnackbarHost: @Composable BoxScope.() -> Unit =
+        remember(snackbarHostState) {
+            {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.safeDrawing),
+                )
+            }
+        }
+
     Box(
         modifier =
             Modifier.fillMaxSize()
@@ -88,13 +106,13 @@ fun AppRoot(tipCleared: Flow<TipTier>, tipEvents: Flow<TipEvent>) {
         // menu item and collapse back into the overflow icon (a container transform). AppRoot is
         // the screen-space root both the main screen and the overlay live under.
         CompositionLocalProvider(LocalDetailAnchors provides rememberDetailAnchorState()) {
-            AppNavigation()
+            AppNavigation(
+                mainPanelOverlay = {
+                    // The check button floats in front of the panel and would cover the snackbar.
+                    Box(Modifier.fillMaxSize().padding(bottom = 72.dp)) { tipSnackbarHost() }
+                }
+            )
         }
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier =
-                Modifier.align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
-        )
+        if (!isFullSpace()) tipSnackbarHost()
     }
 }

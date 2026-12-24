@@ -16,7 +16,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -63,6 +62,7 @@ import com.iboalali.basicrootchecker.billing.TipTier
 import com.iboalali.basicrootchecker.ui.main.DemoDeviceOverride
 import com.iboalali.basicrootchecker.ui.theme.BasicRootCheckerTheme
 import com.iboalali.basicrootchecker.ui.tip.TipJarDialog
+import com.iboalali.basicrootchecker.ui.xr.AppAlertDialog
 import com.iboalali.basicrootchecker.util.AppLanguage
 import com.iboalali.basicrootchecker.util.PreviewLocales
 import com.iboalali.basicrootchecker.util.startViewIntent
@@ -526,7 +526,7 @@ fun SettingsScreenContent(
     }
 
     if (showResetIdentityDialog) {
-        AlertDialog(
+        AppAlertDialog(
             // A Dialog is its own window, outside the scope that turns test tags into resource-ids,
             // so re-enable it here or the tags below are invisible to uiautomator.
             modifier = Modifier.semantics { testTagsAsResourceId = true },
@@ -567,7 +567,7 @@ private fun LanguagePickerDialog(
     onDismiss: () -> Unit,
 ) {
     val selectedTag = AppLanguage.bestSupportedTag(currentTag)
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_language_title)) },
         text = {
@@ -612,7 +612,7 @@ private fun ThemePickerDialog(
     onSelect: (ThemeMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_theme_title)) },
         text = {

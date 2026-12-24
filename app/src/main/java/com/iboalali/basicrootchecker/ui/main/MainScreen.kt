@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -84,6 +85,11 @@ import com.iboalali.basicrootchecker.data.RootProvider
 import com.iboalali.basicrootchecker.data.RootResult
 import com.iboalali.basicrootchecker.ui.theme.BasicRootCheckerTheme
 import com.iboalali.basicrootchecker.ui.tip.TipJarDialog
+import com.iboalali.basicrootchecker.ui.xr.AppDropdownMenu
+import com.iboalali.basicrootchecker.ui.xr.FullSpaceElevation
+import com.iboalali.basicrootchecker.ui.xr.FullSpaceToggle
+import com.iboalali.basicrootchecker.ui.xr.FullSpaceTopAppBar
+import com.iboalali.basicrootchecker.ui.xr.LocalInSpatialPanel
 import com.iboalali.basicrootchecker.update.AppUpdateEvent
 import com.iboalali.basicrootchecker.util.PreviewLocales
 import com.iboalali.haptics.compose.rememberHapticClick
@@ -91,7 +97,6 @@ import com.iboalali.haptics.compose.rememberHapticLongClick
 import com.iboalali.nav3.overlay.LocalDetailAnchors
 import com.iboalali.nav3.overlay.screenRect
 import com.iboalali.ui.menu.AppBarDropdownMenuItem
-import com.iboalali.ui.menu.HapticDropdownMenu
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
@@ -192,159 +197,164 @@ fun MainScreenContent(
         }
     }
 
+    val topBarTitle: @Composable () -> Unit = {
+        Text(text = stringResource(R.string.app_name), textAlign = TextAlign.Center)
+    }
+    val topBarActions: @Composable RowScope.() -> Unit = {
+        FullSpaceToggle()
+        IconButton(
+            onClick = rememberHapticClick { menuExpanded = true },
+            modifier =
+                Modifier.testTag("overflow_menu").onGloballyPositioned {
+                    detailAnchors.overflowScreenRect = it.screenRect()
+                },
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.more_vert_24px),
+                contentDescription =
+                    stringResource(R.string.content_description_more_options),
+                // Held hidden while the detail overlay is up so its collapsing card can
+                // "become" this icon; the overlay restores it as it dismisses.
+                modifier =
+                    Modifier.graphicsLayer {
+                        alpha = if (detailAnchors.overflowIconVisible) 1f else 0f
+                    },
+            )
+        }
+        // Every onClick below is a plain lambda. AppBarDropdownMenuItem wraps it in
+        // rememberHapticClick itself, so wrapping here too would tick twice.
+        AppDropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            // Rounded corners to match the app's cards/FAB (Material3's default menu
+            // corner is much tighter).
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            AppBarDropdownMenuItem(
+                text = stringResource(R.string.action_license),
+                modifier =
+                    Modifier.testTag("menu_license").onGloballyPositioned {
+                        licenseItemRect = it.screenRect()
+                    },
+                leadingIcon = {
+                    Icon(
+                        painter =
+                            painterResource(R.drawable.ic_baseline_text_snippet_24),
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    detailAnchors.openOriginScreenRect = licenseItemRect
+                    menuExpanded = false
+                    onNavigateToLicense()
+                },
+            )
+            AppBarDropdownMenuItem(
+                text = stringResource(R.string.action_settings),
+                modifier =
+                    Modifier.testTag("menu_settings").onGloballyPositioned {
+                        settingsItemRect = it.screenRect()
+                    },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.settings_24px),
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    detailAnchors.openOriginScreenRect = settingsItemRect
+                    menuExpanded = false
+                    onNavigateToSettings()
+                },
+            )
+            AppBarDropdownMenuItem(
+                text = stringResource(R.string.action_about),
+                modifier =
+                    Modifier.testTag("menu_about").onGloballyPositioned {
+                        aboutItemRect = it.screenRect()
+                    },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_baseline_android_24),
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    detailAnchors.openOriginScreenRect = aboutItemRect
+                    menuExpanded = false
+                    onNavigateToAbout()
+                },
+            )
+            // Hidden while a video is being recorded. Filming needs a debug build, and
+            // neutralizing src/debug/res does not touch the controls the debug *code*
+            // adds: a how-to that opens this menu on camera would otherwise show two
+            // "Demo:" rows under a caption naming the item to tap.
+            if (BuildConfig.DEBUG && !DemoDeviceOverride.recording) {
+                AppBarDropdownMenuItem(
+                    text = "Demo: in-app update",
+                    onClick = {
+                        menuExpanded = false
+                        showUpdateDemoDialog = true
+                    },
+                )
+                AppBarDropdownMenuItem(
+                    text = "Demo: support card",
+                    onClick = {
+                        menuExpanded = false
+                        onDemoSupportPrompt()
+                    },
+                )
+            }
+        }
+    }
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        textAlign = TextAlign.Center,
-                    )
-                },
-                actions = {
-                    IconButton(
-                        onClick = rememberHapticClick { menuExpanded = true },
-                        modifier =
-                            Modifier.testTag("overflow_menu").onGloballyPositioned {
-                                detailAnchors.overflowScreenRect = it.screenRect()
-                            },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.more_vert_24px),
-                            contentDescription =
-                                stringResource(R.string.content_description_more_options),
-                            // Held hidden while the detail overlay is up so its collapsing card can
-                            // "become" this icon; the overlay restores it as it dismisses.
-                            modifier =
-                                Modifier.graphicsLayer {
-                                    alpha = if (detailAnchors.overflowIconVisible) 1f else 0f
-                                },
-                        )
-                    }
-                    // HapticDropdownMenu, not DropdownMenu: it re-enables testTagsAsResourceId
-                    // across the popup boundary. Every onClick below is a plain lambda.
-                    // AppBarDropdownMenuItem wraps it in rememberHapticClick itself, so wrapping
-                    // here too would tick twice.
-                    HapticDropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        // Rounded corners to match the app's cards/FAB (Material3's default menu
-                        // corner is much tighter).
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        AppBarDropdownMenuItem(
-                            text = stringResource(R.string.action_license),
-                            modifier =
-                                Modifier.testTag("menu_license").onGloballyPositioned {
-                                    licenseItemRect = it.screenRect()
-                                },
-                            leadingIcon = {
-                                Icon(
-                                    painter =
-                                        painterResource(R.drawable.ic_baseline_text_snippet_24),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                detailAnchors.openOriginScreenRect = licenseItemRect
-                                menuExpanded = false
-                                onNavigateToLicense()
-                            },
-                        )
-                        AppBarDropdownMenuItem(
-                            text = stringResource(R.string.action_settings),
-                            modifier =
-                                Modifier.testTag("menu_settings").onGloballyPositioned {
-                                    settingsItemRect = it.screenRect()
-                                },
-                            leadingIcon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.settings_24px),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                detailAnchors.openOriginScreenRect = settingsItemRect
-                                menuExpanded = false
-                                onNavigateToSettings()
-                            },
-                        )
-                        AppBarDropdownMenuItem(
-                            text = stringResource(R.string.action_about),
-                            modifier =
-                                Modifier.testTag("menu_about").onGloballyPositioned {
-                                    aboutItemRect = it.screenRect()
-                                },
-                            leadingIcon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_baseline_android_24),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                detailAnchors.openOriginScreenRect = aboutItemRect
-                                menuExpanded = false
-                                onNavigateToAbout()
-                            },
-                        )
-                        // Hidden while a video is being recorded. Filming needs a debug build, and
-                        // neutralizing src/debug/res does not touch the controls the debug *code*
-                        // adds: a how-to that opens this menu on camera would otherwise show two
-                        // "Demo:" rows under a caption naming the item to tap.
-                        if (BuildConfig.DEBUG && !DemoDeviceOverride.recording) {
-                            AppBarDropdownMenuItem(
-                                text = "Demo: in-app update",
-                                onClick = {
-                                    menuExpanded = false
-                                    showUpdateDemoDialog = true
-                                },
-                            )
-                            AppBarDropdownMenuItem(
-                                text = "Demo: support card",
-                                onClick = {
-                                    menuExpanded = false
-                                    onDemoSupportPrompt()
-                                },
-                            )
-                        }
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
+            if (LocalInSpatialPanel.current) {
+                FullSpaceTopAppBar(title = topBarTitle, actions = topBarActions)
+            } else {
+                CenterAlignedTopAppBar(
+                    title = topBarTitle,
+                    actions = topBarActions,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick =
-                    rememberHapticClick {
-                        // An armed result takes the RELEASE path (spinner, result animation,
-                        // outcome haptic) with only the answer decided in advance, so a recording
-                        // shows what a real user sees. The picker is the interactive
-                        // fallback when nothing was armed.
-                        //
-                        // Except while recording. On a genuinely rooted emulator the answer does
-                        // not need arming, and a developer picker in the middle of the shot is the
-                        // one thing the armed path exists to avoid.
-                        val armed = if (BuildConfig.DEBUG) DemoRootOverride.armed else null
-                        when {
-                            armed != null -> onCheckRootDemo(armed)
+            FullSpaceElevation {
+                FloatingActionButton(
+                    onClick =
+                        rememberHapticClick {
+                            // An armed result takes the RELEASE path (spinner, result animation,
+                            // outcome haptic) with only the answer decided in advance, so a
+                            // recording shows what a real user sees. The picker is the interactive
+                            // fallback when nothing was armed.
+                            //
+                            // Except while recording. On a genuinely rooted emulator the answer
+                            // does not need arming, and a developer picker in the middle of the
+                            // shot is the one thing the armed path exists to avoid.
+                            val armed = if (BuildConfig.DEBUG) DemoRootOverride.armed else null
+                            when {
+                                armed != null -> onCheckRootDemo(armed)
 
-                            BuildConfig.DEBUG && !DemoDeviceOverride.recording ->
-                                showDemoDialog = true
+                                BuildConfig.DEBUG && !DemoDeviceOverride.recording ->
+                                    showDemoDialog = true
 
-                            else -> onCheckRoot()
-                        }
-                    },
-                modifier = Modifier.testTag("check_fab"),
-                shape = RoundedCornerShape(16.dp),
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_baseline_tag_24),
-                    contentDescription =
-                        stringResource(R.string.content_description_check_for_root),
-                )
+                                else -> onCheckRoot()
+                            }
+                        },
+                    modifier = Modifier.testTag("check_fab"),
+                    shape = RoundedCornerShape(16.dp),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_baseline_tag_24),
+                        contentDescription =
+                            stringResource(R.string.content_description_check_for_root),
+                    )
+                }
             }
         },
         snackbarHost = {

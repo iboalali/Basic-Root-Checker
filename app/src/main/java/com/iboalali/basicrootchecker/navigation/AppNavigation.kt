@@ -8,10 +8,15 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -20,12 +25,16 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_MEDIUM_LOWER_BOUND
+import androidx.xr.compose.platform.LocalSpatialConfiguration
 import com.iboalali.basicrootchecker.R
 import com.iboalali.basicrootchecker.analytics.Analytics
 import com.iboalali.basicrootchecker.ui.about.AboutScreen
 import com.iboalali.basicrootchecker.ui.license.LicenseScreen
 import com.iboalali.basicrootchecker.ui.main.MainScreen
 import com.iboalali.basicrootchecker.ui.settings.SettingsScreen
+import com.iboalali.basicrootchecker.ui.xr.SpatialDetailSceneStrategy
+import com.iboalali.basicrootchecker.ui.xr.isFullSpace
+import com.iboalali.basicrootchecker.ui.xr.spatialDetail
 import com.iboalali.nav3.overlay.DetailNavIcon
 import com.iboalali.nav3.overlay.DetailOverlaySceneStrategy
 import com.iboalali.nav3.overlay.DetailOverlayStyle
@@ -88,9 +97,15 @@ private fun popTransition(towardRight: Boolean): ContentTransform =
                 fadeOut(tween(300 / 2)),
     )
 
+/**
+ * The app's nav host.
+ *
+ * @param mainPanelOverlay drawn above the main screen in XR Full Space, where the activity's own
+ *   window is hidden and only the panels show.
+ */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun AppNavigation() {
+fun AppNavigation(mainPanelOverlay: @Composable BoxScope.() -> Unit) {
     val backStack = rememberNavBackStack(MainRoute)
 
     // At the expanded width breakpoint (≥840dp: tablets, unfolded foldables in landscape, desktop
@@ -107,11 +122,15 @@ fun AppNavigation() {
     // Configuration change doesn't invalidate LocalContext reads, so that route can hand back a
     // stale value.
     val configuration = LocalConfiguration.current
+    val isXrDevice = LocalSpatialConfiguration.current.hasXrSpatialFeature
     LaunchedEffect(Unit) {
         Analytics.trackDeviceType(
             formFactor =
-                if (configuration.smallestScreenWidthDp >= TABLET_SMALLEST_WIDTH_DP) "tablet"
-                else "phone",
+                when {
+                    isXrDevice -> "xr"
+                    configuration.smallestScreenWidthDp >= TABLET_SMALLEST_WIDTH_DP -> "tablet"
+                    else -> "phone"
+                },
             widthSizeClass =
                 when {
                     isExpanded -> "expanded"
@@ -122,19 +141,40 @@ fun AppNavigation() {
         )
     }
 
-    val overlayStrategy = remember { DetailOverlaySceneStrategy() }
+    val isFullSpace = isFullSpace()
+    // Saved, so an activity recreated by the space change itself still reports the change once.
+    var reportedFullSpace by rememberSaveable { mutableStateOf(isFullSpace) }
+    LaunchedEffect(isFullSpace) {
+        if (isFullSpace != reportedFullSpace) {
+            reportedFullSpace = isFullSpace
+            Analytics.trackXrSpaceChanged(if (isFullSpace) "full" else "home")
+        }
+    }
 
-    // Tag the secondary screens for the custom overlay only when expanded, so they present as a
-    // dismissable card over the dimmed main screen (scrim-tap / back / the close button / a
-    // swipe-down all dismiss). With no metadata they fall through to the single-pane push flow.
-    // entryProvider re-runs on width changes (e.g. fold/unfold, window resize), so the presentation
-    // follows the current size live.
-    val detailMetadata: Map<String, Any> = if (isExpanded) detailOverlay() else emptyMap()
+    val overlayStrategy = remember { DetailOverlaySceneStrategy() }
+    val spatialStrategy =
+        remember(mainPanelOverlay) { SpatialDetailSceneStrategy<NavKey>(mainPanelOverlay) }
+
+    // How the secondary screens present:
+    // - XR Full Space: a panel of their own beside the main one.
+    // - Expanded width: a dismissable card over the dimmed main screen (scrim-tap / back / the close
+    //   button / a swipe-down all dismiss).
+    // - Otherwise no strategy claims them, and they fall through to the single-pane push flow.
+    // The choice is the active strategy, not the entries' metadata: NavDisplay builds the entries
+    // once per back stack, so metadata that changes while a secondary screen is open is ignored,
+    // while a changed strategy list takes effect at once.
+    val sceneStrategies =
+        when {
+            isFullSpace -> listOf(spatialStrategy)
+            isExpanded -> listOf(overlayStrategy)
+            else -> emptyList()
+        }
+    val detailMetadata = remember { detailOverlay() + spatialDetail() }
 
     // The secondary screens show a back-arrow when pushed full-screen, and a close (X) when shown
-    // as an overlay card above the still-visible main screen. The card's content inherits this
-    // local.
-    val detailNavIcon = if (isExpanded) DetailNavIcon.CLOSE else DetailNavIcon.BACK
+    // as an overlay card above, or a panel beside, the still-visible main screen. The card's or
+    // panel's content inherits this local.
+    val detailNavIcon = if (isFullSpace || isExpanded) DetailNavIcon.CLOSE else DetailNavIcon.BACK
 
     // NavDisplay requires a non-empty back stack. Guard every pop so a double-back (a fast
     // system back-gesture, or tapping Up again while the exit animation still has the screen
@@ -160,7 +200,7 @@ fun AppNavigation() {
         NavDisplay(
             backStack = backStack,
             onBack = { popBackStack() },
-            sceneStrategies = listOf(overlayStrategy),
+            sceneStrategies = sceneStrategies,
             transitionSpec = { animation },
             popTransitionSpec = { popTransition(towardRight = true) },
             predictivePopTransitionSpec = { edge ->

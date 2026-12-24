@@ -12,7 +12,7 @@ Navigation 3 with `NavDisplay`, `@Serializable` route keys (`MainRoute`, `Settin
 
 ## Two presentations, gated on window width
 
-At the **expanded** width breakpoint (840dp and up: tablets, unfolded foldables in landscape, desktop windows, XR panels) the secondary screens (Settings / About / License) open as a **dialog card over the dimmed main screen** instead of a full-screen push.
+At the **expanded** width breakpoint (840dp and up: tablets, unfolded foldables in landscape, desktop windows, XR Home Space) the secondary screens (Settings / About / License) open as a **dialog card over the dimmed main screen** instead of a full-screen push.
 
 This is a **custom `OverlayScene` + `SceneStrategy`** (`com.iboalali.nav3.overlay`), **not** the built-in `DialogSceneStrategy`. It renders **in-composition** (inside `AppRoot`, not in a separate platform `Dialog` window), which lets it:
 
@@ -21,14 +21,18 @@ This is a **custom `OverlayScene` + `SceneStrategy`** (`com.iboalali.nav3.overla
 - draw a tightly bounded card,
 - own its exit animation via `OverlayScene.onRemove()`.
 
-It is width-gated by **conditional metadata**: the three secondary entries get `detailOverlay()` metadata **only when**
+It is width-gated by the **active scene strategy**: `AppNavigation` passes `DetailOverlaySceneStrategy` to `NavDisplay` **only when**
 
 ```kotlin
 currentWindowAdaptiveInfoV2().windowSizeClass
     .isWidthAtLeastBreakpoint(WIDTH_DP_EXPANDED_LOWER_BOUND)
 ```
 
-The `entryProvider` re-runs on width changes, so this follows fold, unfold and resize live. Below the breakpoint the entries carry no metadata and fall through to the single-pane push flow with the app's own forward, back and predictive-back transitions.
+The strategy list is recomputed on width changes, so this follows fold, unfold and resize live. Below the breakpoint no strategy claims the entries, and they fall through to the single-pane push flow with the app's own forward, back and predictive-back transitions.
+
+The entries' metadata is constant. `NavDisplay` builds the entries once per back stack, so metadata that depends on the width would keep its old value while a secondary screen is open.
+
+On an Android XR headset in Full Space a third strategy takes over, and the secondary screens open in a panel of their own: [`xr-integration.md`](xr-integration.md).
 
 ## The overlay (`DetailOverlayScene.kt`, in the library)
 
