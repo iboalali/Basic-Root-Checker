@@ -17,7 +17,7 @@ private const val TAG = "PlayStore"
  * Both attempts are guarded: the web fallback needs a browser, and a device can have neither (a
  * stripped ROM, a kiosk/managed device, a FOSS build on hardware with no Play services and no
  * browser). Rather than throw an unhandled [ActivityNotFoundException] out of a click handler, this
- * gives up quietly and reports it — the caller is always an optional "rate"/"install" affordance, so
+ * gives up quietly and reports it. The caller is always an optional "rate"/"install" affordance, so
  * there is nothing the user needs to be interrupted about.
  */
 fun Context.openPlayStoreListing(packageName: String = this.packageName) {
@@ -32,7 +32,7 @@ fun Context.openPlayStoreListing(packageName: String = this.packageName) {
 }
 
 /** Starts an `ACTION_VIEW` for [uri], returning false when nothing on the device handles it. */
-private fun Context.startViewIntent(uri: String): Boolean =
+internal fun Context.startViewIntent(uri: String): Boolean =
     try {
         startActivity(Intent(Intent.ACTION_VIEW, uri.toUri()))
         true

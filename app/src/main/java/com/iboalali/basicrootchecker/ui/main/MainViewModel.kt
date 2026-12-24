@@ -4,10 +4,10 @@ import android.app.Application
 import android.os.Build
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.iboalali.basicrootchecker.BasicRootCheckerApplication
 import com.iboalali.basicrootchecker.BuildConfig
-import com.iboalali.basicrootchecker.R
 import com.iboalali.basicrootchecker.analytics.Analytics
 import com.iboalali.basicrootchecker.billing.TipProduct
 import com.iboalali.basicrootchecker.billing.TipTier
@@ -34,6 +34,9 @@ private const val SUPPORT_GATE_TAG = "SupportGate"
 
 /** Analytics label for tips started from the main screen's support card (vs. "settings"). */
 private const val TIP_SOURCE_SUPPORT_CARD = "support_card"
+private const val TRIGGER_CHECK = "check"
+private const val TRIGGER_REQUEST = "request"
+private const val TRIGGER_DEMO = "demo"
 
 enum class RootStatus {
     NOT_CHECKED,
@@ -51,14 +54,18 @@ data class MainUiState(
     val rootProviderVersion: String? = null,
     val deviceMarketingName: String = "",
     val deviceModelName: String = "",
-    val androidVersion: String = "",
+    /** The version number alone; the UI prefixes the localized "Android". */
+    val androidVersionName: String = "",
     val updateStatus: AppUpdateEvent = AppUpdateEvent.None,
     val appUpdatedShown: Boolean = false,
     /** Whether the tip-jar support card is offered (see [SupportGate]). */
     val supportPromptVisible: Boolean = false,
 )
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel(
+    application: Application,
+    private val savedStateHandle: SavedStateHandle,
+) : AndroidViewModel(application) {
 
     private val appUpdateController =
         (application as BasicRootCheckerApplication).appUpdateController
@@ -71,11 +78,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val billing = (application as BasicRootCheckerApplication).billingController
 
-    private val _uiState = MutableStateFlow(MainUiState())
+    private val _uiState = MutableStateFlow(SavedRootResult.restore(savedStateHandle, MainUiState()))
+
+    /** The result whose outcome haptic is waiting for the status icon (see [onResultShown]). */
+    private var pendingResultHaptic: RootStatus? = null
+
+    private var rootCheckJob: Job? = null
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     /** Tip offers for the support card's dialog. Empty in FOSS builds and until Play prices load. */
     val tipProducts: StateFlow<ImmutableList<TipProduct>> = billing.products
+    val tipProductsLoadFailed: StateFlow<Boolean> = billing.productsLoadFailed
 
     init {
         loadDeviceInfo()
@@ -103,9 +116,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadDeviceInfo() {
-        val app = getApplication<Application>()
-        val resources = app.resources
-
         // A debug build may have been launched with a device armed for a recording; see
         // DemoDeviceOverride for why the emulator's own name is the wrong thing to film.
         val demoName = if (BuildConfig.DEBUG) DemoDeviceOverride.name else null
@@ -115,58 +125,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 deviceMarketingName = demoName ?: DeviceMarketingNames.getSingleName(),
                 deviceModelName = demoModel ?: Build.DEVICE,
-                androidVersion = "${resources.getString(R.string.textViewAndroidVersion)} ${DeviceInfo.getAndroidVersionName()}",
+                androidVersionName = DeviceInfo.getAndroidVersionName(),
             )
         }
     }
 
     fun checkRoot() {
-        viewModelScope.launch {
+        launchRootCheck {
             val hapticsOn = userPreferences.hapticsEnabled.first()
             startRootCheck()
             if (hapticsOn) haptics.startCheckingRamp()
             Analytics.trackRootCheckStarted()
             val result = RootChecker.check(getApplication())
-            applyResult(result)
-            if (hapticsOn) playResultHaptic(result)
-            // Review first, support card second — and never both in one session (see SupportGate).
-            maybeShowSupportPrompt(maybeRequestReview(result))
+            applyResult(result, hapticsOn, TRIGGER_CHECK)
+            // Review first, support card second, never both in one session (see SupportGate).
+            maybeRequestReview(result)
+            maybeShowSupportPrompt()
         }
     }
 
     fun requestRoot() {
-        viewModelScope.launch {
+        launchRootCheck {
             val hapticsOn = userPreferences.hapticsEnabled.first()
             startRootCheck()
             if (hapticsOn) haptics.startCheckingRamp()
             Analytics.trackRootRequested()
             val result = RootChecker.requestRoot(getApplication())
-            applyResult(result)
-            if (hapticsOn) playResultHaptic(result)
-            // Review first, support card second — and never both in one session (see SupportGate).
-            maybeShowSupportPrompt(maybeRequestReview(result))
+            applyResult(result, hapticsOn, TRIGGER_REQUEST)
+            // Review first, support card second, never both in one session (see SupportGate).
+            maybeRequestReview(result)
+            maybeShowSupportPrompt()
         }
     }
 
     /**
      * After a root-found result, ask for an in-app rating once the gate opens (see [ReviewGate]).
-     * Only [RootResult.Rooted] counts — confirming a device is rooted is the app's "win" moment.
+     * Only [RootResult.Rooted] counts: confirming a device is rooted is the app's "win" moment.
      *
-     * The version code is recorded — spending this release's single prompt — only once the request
+     * The version code is recorded (spending this release's single prompt) only once the request
      * actually reached Play, because Play's card is quota-limited and gives no "was it shown"
      * callback. A build without in-app review (FOSS) returns early, and a controller with no
      * attached activity reports `false`, so neither burns the slot or reports a prompt that never
      * happened.
-     *
-     * @return the rooted-check count this check produced, or `null` when the check counted toward
-     *   neither post-check ask — not a root-found result, or a build without Play review (where the
-     *   tip jar is absent too). [maybeShowSupportPrompt] consumes it instead of incrementing again.
      */
-    private suspend fun maybeRequestReview(result: RootResult): Int? {
-        if (result !is RootResult.Rooted) return null
+    private suspend fun maybeRequestReview(result: RootResult) {
+        if (result !is RootResult.Rooted) return
         // Nothing to rate on without a Play Store, so don't even count toward the gate: the slot
         // stays unspent (and the counter untouched) if this install is ever replaced by a Play build.
-        if (!reviewController.isAvailable) return null
+        if (!reviewController.isAvailable) return
         val rootedCount = userPreferences.incrementRootedCheckCount()
         val lastPromptedVersion = userPreferences.lastReviewPromptVersionCode.first()
         val currentVersion = BuildConfig.VERSION_CODE
@@ -184,26 +190,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             reviewRequestedThisSession = true
             Analytics.trackReviewRequested()
         }
-        return rootedCount
     }
 
     /**
-     * After a root-found result, offer the tip jar inline once [SupportGate] opens. Runs *after*
-     * [maybeRequestReview] and takes the count it observed, so the two asks are ordered and the
-     * rooted-check counter is incremented exactly once per check.
+     * After any root check, offer the tip jar inline once [SupportGate] opens. Runs *after*
+     * [maybeRequestReview] so the two asks stay ordered within a check.
+     *
+     * Every check counts here, whatever it found, which is what separates this counter from the
+     * review gate's: someone who keeps opening the app is worth asking even if their device never
+     * turns out to be rooted.
      *
      * Only sets the state; the card is drawn (and reports itself shown) by `MainScreen`, which also
      * yields the slot to a pending update card.
      */
-    private suspend fun maybeShowSupportPrompt(rootedCount: Int?) {
-        if (rootedCount == null) return
+    private suspend fun maybeShowSupportPrompt() {
+        val checkCount = userPreferences.incrementCheckCount()
         val dismissCount = userPreferences.supportPromptDismissCount.first()
         val snoozedUntil = userPreferences.supportPromptSnoozedUntil.first()
         val shouldShow = SupportGate.shouldShow(
             billingAvailable = billing.isAvailable,
             productsLoaded = billing.products.value.isNotEmpty(),
             alreadySupporter = billing.supporterTiers.value.isNotEmpty(),
-            rootedCount = rootedCount,
+            checkCount = checkCount,
             dismissCount = dismissCount,
             snoozedUntilEpochMs = snoozedUntil,
             nowEpochMs = System.currentTimeMillis(),
@@ -213,7 +221,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (BuildConfig.DEBUG) {
             Log.d(
                 SUPPORT_GATE_TAG,
-                "rootedCount=$rootedCount (need ${SupportGate.MIN_ROOTED_CHECKS}), " +
+                "checkCount=$checkCount (need ${SupportGate.MIN_CHECKS}), " +
                     "dismissCount=$dismissCount (max ${SupportGate.MAX_DISMISSALS}), " +
                     "snoozedUntil=$snoozedUntil, reviewThisSession=$reviewRequestedThisSession " +
                     "-> shouldShow=$shouldShow",
@@ -227,7 +235,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * once per process.
      *
      * `MainScreen` reports from a `LaunchedEffect` keyed on the card's visibility, which re-runs
-     * every time the card becomes visible again — on an activity recreation (rotation, fold/unfold,
+     * every time the card becomes visible again: on an activity recreation (rotation, fold/unfold,
      * resize), and when an update card that took the slot gives it back. Only one genuine offer can
      * happen per process, because answering the card either way snoozes it for a month, so a second
      * report would always be the same card counted twice.
@@ -240,7 +248,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * "Support development" tapped. Opening the tip jar is an answer either way, so the card steps
-     * aside for the snooze window — but unlike a dismissal it doesn't count against the cap.
+     * aside for the snooze window. Unlike a dismissal, it doesn't count against the cap.
      */
     fun onSupportPromptOpened() {
         Analytics.trackTipJarOpened(TIP_SOURCE_SUPPORT_CARD)
@@ -263,6 +271,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun onRetryTipProducts() = billing.retryProducts()
+
     fun onTipSelected(tier: TipTier) {
         Analytics.trackTipSelected(tier.name)
         billing.launchPurchase(tier)
@@ -271,37 +281,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Debug-only: forces the support card on, bypassing [SupportGate]. Needed because a debug build
      * carries the `.debug` applicationId, so Play Billing never returns tip products for it and the
-     * real gate can't open — the card would otherwise be unreviewable on-device. Only ever called
-     * from the debug-gated overflow item. The tip dialog it opens will show its loading state, since
-     * there genuinely are no products here.
+     * real gate can't open, which would leave the card unreviewable on-device. Only ever called
+     * from the debug-gated overflow item. The tip dialog it opens shows its loading state, since
+     * there are no products here.
      */
     fun demoSupportPrompt() {
         _uiState.update { it.copy(supportPromptVisible = true) }
     }
 
-    private fun playResultHaptic(result: RootResult) = when (result) {
-        is RootResult.Rooted -> haptics.playSuccess()
-        RootResult.NotRooted, RootResult.Unknown -> haptics.playError()
-        is RootResult.RootedNotGranted -> haptics.playNeutral()
+    /**
+     * The status icon finished drawing [status]. The outcome haptic waits for this so it lands with
+     * the visual, and plays at most once per check: a recreated screen reports its already-drawn
+     * result again, which finds nothing pending.
+     */
+    fun onResultShown(status: RootStatus) {
+        if (pendingResultHaptic != status) return
+        pendingResultHaptic = null
+        when (status) {
+            RootStatus.ROOTED -> haptics.playSuccess()
+            RootStatus.NOT_ROOTED -> haptics.playError()
+            RootStatus.UNKNOWN, RootStatus.NOT_GRANTED -> haptics.playNeutral()
+            RootStatus.NOT_CHECKED, RootStatus.CHECKING -> Unit
+        }
     }
 
     /**
      * Debug-only: forces [result] through the same flow a real check uses (CHECKING state, haptic
-     * ramp, ~1s delay, then result + outcome haptic) so the animations and haptics can be exercised
-     * on-device without a matching root state. Only ever called from the debug-gated demo dialog.
+     * ramp, ~1s delay, then the result, whose outcome haptic follows the icon) so the animations
+     * and haptics can be exercised on-device without a matching root state. Only ever called from
+     * the debug-gated demo dialog.
      */
     fun checkRootDemo(result: RootResult) {
-        viewModelScope.launch {
+        launchRootCheck {
             val hapticsOn = userPreferences.hapticsEnabled.first()
             startRootCheck()
             if (hapticsOn) haptics.startCheckingRamp()
             delay(1000)
-            applyResult(result)
-            if (hapticsOn) playResultHaptic(result)
+            applyResult(result, hapticsOn, TRIGGER_DEMO)
         }
     }
 
+    /** One check at a time: a tap while a check runs would count, prompt and buzz twice. */
+    private fun launchRootCheck(block: suspend () -> Unit) {
+        if (rootCheckJob?.isActive == true) return
+        rootCheckJob = viewModelScope.launch { block() }
+    }
+
     private fun startRootCheck() {
+        pendingResultHaptic = null
         _uiState.update {
             it.copy(
                 rootStatus = RootStatus.CHECKING,
@@ -319,7 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val version: String?,
     )
 
-    private fun applyResult(result: RootResult) {
+    private fun applyResult(result: RootResult, playHaptic: Boolean, trigger: String) {
         val resolved = when (result) {
             is RootResult.Rooted ->
                 ResolvedRoot(RootStatus.ROOTED, result.provider, result.manager, result.version)
@@ -328,6 +355,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             is RootResult.RootedNotGranted ->
                 ResolvedRoot(RootStatus.NOT_GRANTED, result.provider, result.manager, null)
         }
+        pendingResultHaptic = if (playHaptic) resolved.status else null
         _uiState.update {
             it.copy(
                 rootStatus = resolved.status,
@@ -336,7 +364,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 rootProviderVersion = resolved.version,
             )
         }
-        Analytics.trackRootCheckResult(resolved.status.name)
+        SavedRootResult.save(savedStateHandle, _uiState.value)
+        val foundRoot =
+            resolved.status == RootStatus.ROOTED || resolved.status == RootStatus.NOT_GRANTED
+        Analytics.trackRootCheckResult(
+            resolved.status.name,
+            trigger,
+            provider = resolved.provider.name.takeIf { foundRoot },
+            manager = resolved.manager?.name,
+        )
         if (resolved.status == RootStatus.ROOTED) {
             Analytics.trackRootProvider(resolved.provider.name, resolved.manager?.name, resolved.version)
         }
@@ -352,15 +388,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onInstallRequested() {
         if (demoUpdateActive) {
-            // Can't actually restart into a fake update — just hide the card.
+            // A fake update has nothing to restart into, so just hide the card.
             demoUpdate(AppUpdateEvent.None)
             return
         }
         appUpdateController.completeUpdate()
     }
 
-    // ---- Debug-only in-app-update demo ----
-    // Pushes fake AppUpdateEvents straight into updateStatus, bypassing the Play controller, so the
+    // Debug-only in-app-update demo. Pushes fake AppUpdateEvents straight into updateStatus, bypassing the Play controller, so the
     // UpdateCard's states and download animation can be exercised without a real Play update. Only
     // ever reached from the debug-gated demo dialog and the demo-aware buttons above.
     private var demoUpdateActive = false

@@ -6,6 +6,7 @@ import com.iboalali.basicrootchecker.analytics.Analytics
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
@@ -111,8 +112,8 @@ internal fun parseMagiskVersionCode(code: Long): String {
 }
 
 /**
- * The version out of `magisk -v`, which answers `<version>:<channel>[:R]` — "27.0:MAGISK:R" on a
- * stable build. Only the first field names the version; the rest is Magisk's own bookkeeping and
+ * The version out of `magisk -v`, which answers `<version>:<channel>[:R]` ("27.0:MAGISK:R" on a
+ * stable build). Only the first field names the version; the rest is Magisk's own bookkeeping and
  * has no meaning to someone reading the status card. Everything the version field itself carries
  * is kept, including suffixes like "-delta" or "-alpha" that identify a fork or a canary build.
  *
@@ -141,7 +142,7 @@ object RootChecker {
         "me.bmax.apatch" to RootManager.APATCH,
         // Legacy managers. These usually ship a real su binary at standard paths (caught by
         // probeSuBinary), so a package hit mainly upgrades the result from a bare OTHER to a named
-        // manager — and catches the rare case where the binary path is not stat-able.
+        // manager. It also catches the rare case where the binary path is not stat-able.
         "eu.chainfire.supersu" to RootManager.SUPERSU,
         "com.koushikdutta.superuser" to RootManager.SUPERUSER,
         "com.noshufou.android.su" to RootManager.SUPERUSER,
@@ -166,10 +167,11 @@ object RootChecker {
     )
 
     // Directories left by Magisk and its forks. Stat-ability is device/SELinux dependent, so a hit
-    // is a best-effort fingerprint, not a guarantee. Probed unprivileged (no root required).
-    private val MAGISK_PATHS = listOf(
+    // is a best-effort fingerprint, not a guarantee. Probed unprivileged by probeMagiskPaths and
+    // with root by probeMagiskFiles. /data/adb/modules is deliberately absent: KernelSU and APatch
+    // keep their modules there too, so it would turn either into MAGISK.
+    internal val MAGISK_PATHS = listOf(
         "/data/adb/magisk",
-        "/data/adb/modules",
         "/sbin/.magisk",
         "/debug_ramdisk/.magisk",
     )
@@ -185,6 +187,7 @@ object RootChecker {
     /** [check], also handing back the record persisted for it. See [RecordedCheck]. */
     suspend fun checkRecorded(context: Context, applyUiDelay: Boolean = true): RecordedCheck =
         withContext(Dispatchers.IO) {
+            confirmPriorGrant(context)
             val result = classify(collectSignals(context))
             val record = recordCheck(context, result)
             if (applyUiDelay) delay(1000.milliseconds)
@@ -197,6 +200,10 @@ object RootChecker {
     /** [requestRoot], also handing back the record persisted for it. See [RecordedCheck]. */
     suspend fun requestRootRecorded(context: Context, applyUiDelay: Boolean = true): RecordedCheck =
         withContext(Dispatchers.IO) {
+            // After a denied or timed-out prompt, libsu keeps the plain shell it fell back to and
+            // would reuse it, so `su` is never asked again. Closing it makes the next command build
+            // a fresh shell, which runs `su` and prompts once more.
+            if (Shell.isAppGrantedRoot() == false) Shell.getCachedShell()?.close()
             // Forces libsu to construct its main shell, which prompts the Magisk/KernelSU/APatch
             // allow dialog if the user has not yet made a decision.
             Shell.cmd("id").exec()
@@ -205,6 +212,20 @@ object RootChecker {
             if (applyUiDelay) delay(1000.milliseconds)
             RecordedCheck(result, record)
         }
+
+    /**
+     * libsu reports a grant only once a root shell exists. Until then a granted app reads as
+     * undetermined (`null`) and classifies as [RootResult.RootedNotGranted]. A passive check must
+     * not prompt a device that never granted, so the shell is built only when the grant is
+     * undetermined (an `su` is on `PATH`) and the last recorded check was [RootCheckStatus.ROOTED].
+     * If the grant was revoked since, the manager may prompt once, and the result then records as
+     * not granted, which keeps later checks passive.
+     */
+    private suspend fun confirmPriorGrant(context: Context) {
+        if (Shell.isAppGrantedRoot() != null) return
+        val last = UserPreferences(context).lastRootCheck.first() ?: return
+        if (last.status == RootCheckStatus.ROOTED) Shell.cmd("id").exec()
+    }
 
     /** Persist [result] as the last root check so any caller (UI or AppFunction) shares it. */
     private suspend fun recordCheck(context: Context, result: RootResult): LastRootCheck {
@@ -237,7 +258,6 @@ object RootChecker {
         )
     }
 
-    /** First installed manager in [PACKAGE_MANAGERS] order (family priority), or null if none. */
     private fun detectInstalledManager(context: Context): RootManager? {
         val pm = context.packageManager
         return PACKAGE_MANAGERS.entries.firstOrNull { (id, _) -> isPackageInstalled(pm, id) }?.value
@@ -276,9 +296,7 @@ object RootChecker {
     }
 
     private fun probeMagiskFiles(): Boolean {
-        val result = Shell.cmd(
-            "test -d /data/adb/magisk || test -d /debug_ramdisk/.magisk || test -d /sbin/.magisk || test -d /data/adb/modules"
-        ).exec()
+        val result = Shell.cmd(MAGISK_PATHS.joinToString(" || ") { "test -d $it" }).exec()
         return result.isSuccess
     }
 

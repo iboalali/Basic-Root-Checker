@@ -1,6 +1,5 @@
 package com.iboalali.basicrootchecker.ui.settings
 
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,7 +16,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -37,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +52,6 @@ import androidx.compose.ui.tooling.preview.PreviewFontScale
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.iboalali.basicrootchecker.BuildConfig
@@ -64,8 +62,10 @@ import com.iboalali.basicrootchecker.billing.TipTier
 import com.iboalali.basicrootchecker.ui.main.DemoDeviceOverride
 import com.iboalali.basicrootchecker.ui.theme.BasicRootCheckerTheme
 import com.iboalali.basicrootchecker.ui.tip.TipJarDialog
+import com.iboalali.basicrootchecker.ui.xr.AppAlertDialog
 import com.iboalali.basicrootchecker.util.AppLanguage
 import com.iboalali.basicrootchecker.util.PreviewLocales
+import com.iboalali.basicrootchecker.util.startViewIntent
 import com.iboalali.haptics.compose.rememberHapticClick
 import com.iboalali.haptics.compose.rememberHapticToggle
 import com.iboalali.nav3.overlay.DetailNavigationIcon
@@ -76,13 +76,10 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.launch
 
-/** Outer (rounded) corner radius for the first/last item of the settings group. */
 private val SettingsGroupCornerRadius = 32.dp
 
-/** Inner corner radius where items connect within the settings group. */
 private val SettingsItemInnerRadius = 2.dp
 
-/** Gap between connected items in the settings group. */
 private val SettingsItemSpacing = 4.dp
 
 /**
@@ -108,6 +105,7 @@ fun SettingsScreen(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val currentLanguageTag = AppLanguage.currentTag(LocalContext.current)
     val tipProducts by viewModel.tipProducts.collectAsStateWithLifecycle()
+    val tipProductsLoadFailed by viewModel.tipProductsLoadFailed.collectAsStateWithLifecycle()
     val supporterTiers by viewModel.supporterTiers.collectAsStateWithLifecycle()
 
     SettingsScreenContent(
@@ -122,6 +120,8 @@ fun SettingsScreen(
         onLanguageSelected = viewModel::setLanguage,
         tipJarAvailable = viewModel.tipJarAvailable,
         tipProducts = tipProducts,
+        tipProductsLoadFailed = tipProductsLoadFailed,
+        onRetryTipProducts = viewModel::onRetryTipProducts,
         supporterTiers = supporterTiers,
         onTipJarOpened = viewModel::onTipJarOpened,
         onTipSelected = viewModel::onTipSelected,
@@ -143,6 +143,8 @@ fun SettingsScreenContent(
     onLanguageSelected: (String?) -> Unit,
     tipJarAvailable: Boolean,
     tipProducts: ImmutableList<TipProduct>,
+    tipProductsLoadFailed: Boolean = false,
+    onRetryTipProducts: () -> Unit = {},
     supporterTiers: ImmutableSet<TipTier>,
     onTipJarOpened: () -> Unit,
     onTipSelected: (TipTier) -> Unit,
@@ -150,10 +152,10 @@ fun SettingsScreenContent(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val context = LocalContext.current
-    var showThemeDialog by remember { mutableStateOf(false) }
-    var showLanguageDialog by remember { mutableStateOf(false) }
-    var showTipDialog by remember { mutableStateOf(false) }
-    var showResetIdentityDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by rememberSaveable { mutableStateOf(false) }
+    var showLanguageDialog by rememberSaveable { mutableStateOf(false) }
+    var showTipDialog by rememberSaveable { mutableStateOf(false) }
+    var showResetIdentityDialog by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val resetIdentityDoneMessage = stringResource(R.string.settings_reset_identity_done)
@@ -168,10 +170,10 @@ fun SettingsScreenContent(
         topBar = {
             LargeTopAppBar(
                 title = { Text(stringResource(R.string.action_settings)) },
-                // Back-arrow when pushed full-screen; a close (X) when shown as a dialog over the
-                // main screen on large screens (see LocalDetailNavIcon). Glyphs and content
-                // descriptions come from LocalDetailOverlayStyle, and the haptic tap is the shared
-                // component's — onNavigateBack goes in unwrapped.
+                // Back arrow when pushed full-screen, a close (X) when shown as an overlay over the
+                // main screen on large screens. Glyphs and content descriptions come from
+                // LocalDetailOverlayStyle, and the shared component adds the haptic tap, so
+                // onNavigateBack goes in unwrapped.
                 navigationIcon = { DetailNavigationIcon(onBack = onNavigateBack) },
                 scrollBehavior = scrollBehavior,
             )
@@ -445,12 +447,8 @@ fun SettingsScreenContent(
                                 onClick =
                                     rememberHapticClick {
                                         Analytics.trackPrivacyPolicyClicked()
-                                        context.startActivity(
-                                            Intent(
-                                                Intent.ACTION_VIEW,
-                                                "https://iboalali.com/app/basic_root_checker/privacy?utm_source=android_app&utm_campaign=basic_root_checker&utm_content=privacy"
-                                                    .toUri(),
-                                            )
+                                        context.startViewIntent(
+                                            "https://iboalali.com/app/basic_root_checker/privacy?utm_source=android_app&utm_campaign=basic_root_checker&utm_content=privacy"
                                         )
                                     }
                             )
@@ -517,6 +515,8 @@ fun SettingsScreenContent(
     if (showTipDialog) {
         TipJarDialog(
             products = tipProducts,
+            loadFailed = tipProductsLoadFailed,
+            onRetry = onRetryTipProducts,
             onSelect = {
                 showTipDialog = false
                 onTipSelected(it)
@@ -526,7 +526,7 @@ fun SettingsScreenContent(
     }
 
     if (showResetIdentityDialog) {
-        AlertDialog(
+        AppAlertDialog(
             // A Dialog is its own window, outside the scope that turns test tags into resource-ids,
             // so re-enable it here or the tags below are invisible to uiautomator.
             modifier = Modifier.semantics { testTagsAsResourceId = true },
@@ -566,11 +566,14 @@ private fun LanguagePickerDialog(
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    val selectedTag = AppLanguage.bestSupportedTag(currentTag)
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_language_title)) },
         text = {
-            Column(modifier = Modifier.selectableGroup()) {
+            Column(
+                modifier = Modifier.selectableGroup().verticalScroll(rememberScrollState())
+            ) {
                 SettingOptionRow(
                     label = stringResource(R.string.language_system_default),
                     selected = currentTag == null,
@@ -579,7 +582,7 @@ private fun LanguagePickerDialog(
                 AppLanguage.SUPPORTED_TAGS.forEach { tag ->
                     SettingOptionRow(
                         label = AppLanguage.displayName(tag),
-                        selected = currentTag == tag,
+                        selected = selectedTag == tag,
                         onClick = { onSelect(tag) },
                     )
                 }
@@ -609,11 +612,13 @@ private fun ThemePickerDialog(
     onSelect: (ThemeMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_theme_title)) },
         text = {
-            Column(modifier = Modifier.selectableGroup()) {
+            Column(
+                modifier = Modifier.selectableGroup().verticalScroll(rememberScrollState())
+            ) {
                 ThemeMode.entries.forEach { mode ->
                     SettingOptionRow(
                         label = themeModeLabel(mode),

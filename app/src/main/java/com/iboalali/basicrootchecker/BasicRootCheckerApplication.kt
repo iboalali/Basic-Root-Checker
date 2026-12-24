@@ -1,6 +1,7 @@
 package com.iboalali.basicrootchecker
 
 import android.app.Application
+import android.os.Build
 import android.util.Log
 import com.iboalali.appcatalog.data.AppCatalogRepository
 import com.iboalali.appcatalog.data.CatalogAnalytics
@@ -34,7 +35,6 @@ class BasicRootCheckerApplication : Application() {
 
     val reviewController: ReviewController by lazy { createReviewController(this) }
 
-    /** Single app-wide haptics engine, shared by the root-check flow and the UI tap feedback. */
     val rootHaptics: RootHaptics by lazy { RootHaptics(this) }
 
     /**
@@ -64,11 +64,12 @@ class BasicRootCheckerApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        // Register synchronously so crashes during the async init below are still captured
-        // (buffered by Analytics until the opt-out preference is resolved).
+        // Best effort. A crash before the opt-out preference resolves is only buffered in memory,
+        // and the previous handler kills the process at once, so it is lost. After that the SDK
+        // writes its cache from a background coroutine, which a dying process often never runs.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            Analytics.trackError(throwable)
+            Analytics.trackError(throwable, id = "uncaughtException")
             previous?.uncaughtException(thread, throwable)
         }
 
@@ -78,9 +79,8 @@ class BasicRootCheckerApplication : Application() {
         // the first frame rather than inside onCreate.
         //
         // Signals fired in the meantime are buffered. resolveStartupPreference() starts the SDK and
-        // then releases them, or discards them if the user opted out. Start-before-flush is the
-        // shared controller's guarantee now rather than this call site's — see
-        // com.iboalali.telemetry.TelemetryController, where a test covers it.
+        // then releases them, or discards them if the user opted out. The start-before-flush
+        // ordering is guaranteed by com.iboalali.telemetry.TelemetryController.
         applicationScope.launch {
             val enabled =
                 runCatching {
@@ -91,5 +91,26 @@ class BasicRootCheckerApplication : Application() {
                 Analytics.resolveStartupPreference(applicationContext, enabled)
             }
         }
+
+        applicationScope.launch { reportHapticCapabilitiesOnce() }
+    }
+
+    /**
+     * The actuator capabilities change only with the hardware or the OS, so they are reported once
+     * per app version and Android version rather than on every launch. Nothing is recorded while
+     * telemetry is off, so opting in reports them on the next launch.
+     */
+    private suspend fun reportHapticCapabilitiesOnce() {
+        val preferences = UserPreferences(this)
+        val key = "${BuildConfig.VERSION_CODE}:${Build.VERSION.SDK_INT}"
+        val reportedFor =
+            runCatching {
+                    if (!preferences.telemetryEnabled.first()) return
+                    preferences.hapticCapabilitiesReportedFor.first()
+                }
+                .getOrNull()
+        if (reportedFor == key) return
+        rootHaptics.reportCapabilities()
+        runCatching { preferences.setHapticCapabilitiesReportedFor(key) }
     }
 }
