@@ -156,6 +156,10 @@ dependencies {
     // Android XR: Full Space panels and the spatial Material 3 components (docs/xr-integration.md).
     implementation(libs.androidx.xr.compose)
     implementation(libs.androidx.xr.compose.material3)
+    // The headset's system image provides these interfaces at runtime. R8 has to see them, or it
+    // renames the callback methods the system calls, and the minified app crashes at launch on a
+    // headset with an AbstractMethodError. A -dontwarn rule only hides that.
+    compileOnly(libs.android.xr.extensions)
 
     // Lifecycle
     implementation(libs.androidx.lifecycle.viewmodel.compose)
