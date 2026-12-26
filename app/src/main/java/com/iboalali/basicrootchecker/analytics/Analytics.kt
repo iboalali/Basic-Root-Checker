@@ -6,6 +6,7 @@ import com.iboalali.basicrootchecker.BuildConfig
 import com.iboalali.telemetry.TelemetryConfig
 import com.iboalali.telemetry.TelemetryController
 import com.telemetrydeck.sdk.TelemetryDeck
+import java.util.concurrent.ConcurrentHashMap
 
 const val ERROR_CATEGORY_THROWN_EXCEPTION = "thrown-exception"
 const val ERROR_CATEGORY_USER_INPUT = "user-input"
@@ -21,35 +22,33 @@ const val ERROR_CATEGORY_APP_STATE = "app-state"
 object Analytics {
 
     /**
-     * The whole TelemetryDeck lifecycle — the startup buffer, when the SDK starts, and the
-     * start-before-flush ordering between them — lives in `com.iboalali.telemetry:core`. What stays
-     * here is this app's own signal vocabulary, below.
-     *
-     * The two things it needs from this app are the ones a library cannot derive: the `BuildConfig`
-     * app ID, and a logger (this app uses `android.util.Log`; the other two use Timber).
+     * Owns the TelemetryDeck lifecycle: the startup buffer, when the SDK starts, and the
+     * start-before-flush ordering between them. This object only adds the app's signal vocabulary.
      */
     private val controller =
         TelemetryController(
             TelemetryConfig(
                 appId = BuildConfig.TELEMETRY_DECK_APP_ID,
-                debug = BuildConfig.DEBUG,
+                // Benchmark and profile runs drive the app like a user would, so they are test
+                // traffic too, on any device.
+                debug = BuildConfig.DEBUG || BuildConfig.BENCHMARK_BUILD,
+                showDebugLogs = BuildConfig.DEBUG,
                 onLookupFailure = { throwable, message -> Log.w(TAG, message, throwable) },
             )
         )
 
     private const val TAG = "Analytics"
 
-    // Set once the device form factor has been reported, so config changes within a process
-    // (rotation, fold/unfold, resize) don't emit the signal again — see [trackDeviceType].
     @Volatile private var deviceTypeReported = false
+
+    private val tipProductFailuresReported = ConcurrentHashMap.newKeySet<String>()
 
     /**
      * Resolve the telemetry opt-out preference read asynchronously at startup: start the SDK if
      * enabled and release the buffered signals, or discard them and stay silent.
      *
-     * **Call on the main thread** — `TelemetryDeck.start` registers a process lifecycle observer.
-     * The ordering that used to be this comment's job (start before flush, or the backlog is lost
-     * into an uninitialized SDK) is now the controller's, and is covered by a test there.
+     * **Call on the main thread**, because `TelemetryDeck.start` registers a process lifecycle
+     * observer.
      */
     fun resolveStartupPreference(context: Context, enabled: Boolean) =
         controller.resolve(context, enabled)
@@ -58,16 +57,14 @@ object Analytics {
      * The Settings opt-out toggle.
      *
      * Takes a [Context] because opting in has to be able to *start* the SDK: a session that
-     * launched opted-out never started it, and until this moved to the shared controller this app
-     * only reopened its signal buffer here — so signals silently no-op'd for the rest of the
-     * session and only resumed after a restart. Call on the main thread, as with
-     * [resolveStartupPreference].
+     * launched opted-out never started it, and without a start every signal would silently no-op
+     * until the next launch. Call on the main thread, as with [resolveStartupPreference].
      */
     fun setEnabled(context: Context, enabled: Boolean) = controller.setEnabled(context, enabled)
 
     /**
      * Discard the persisted anonymous user identifier so future signals can't be linked to those
-     * sent before — a fresh random identity is generated on the next signal. Performs file I/O, so
+     * sent before. A fresh random identity is generated on the next signal. Performs file I/O, so
      * call off the main thread.
      */
     fun resetIdentity(context: Context) = controller.resetIdentity(context)
@@ -91,13 +88,20 @@ object Analytics {
         TelemetryDeck.signal("TelemetryDeck.Error.occurred", params)
     }
 
+    /**
+     * Reports [throwable] by its exception types only, never its message. A message carries
+     * indices, paths and component names, so it is near-unique per event and can reveal the device.
+     * The message field gets the class names along the cause chain instead (outermost first),
+     * which stays low-cardinality. App classes in a release build appear under their R8 names, so
+     * retrace them with that release's `mapping.txt`.
+     */
     fun trackError(
         throwable: Throwable,
         id: String? = null,
         category: String = ERROR_CATEGORY_THROWN_EXCEPTION,
     ) {
         val errorId = id ?: throwable::class.simpleName ?: "UnknownThrowable"
-        trackError(errorId, throwable.message, category)
+        trackError(errorId, exceptionTypes(throwable), category)
     }
 
     fun trackNavigation(sourcePath: String, destinationPath: String) = track {
@@ -154,11 +158,28 @@ object Analytics {
         TelemetryDeck.signal("appCatalogRefresh", params)
     }
 
-    fun trackRootCheckResult(result: String) = track {
-        TelemetryDeck.signal(
-            "rootCheckCompleted",
-            mapOf("result" to result),
-        )
+    /**
+     * A root check finished. [trigger] is how it started: `"check"` (the FAB, which never
+     * prompts), `"request"` (Request Root access, which shows the superuser prompt) or `"demo"`
+     * (the debug-only result picker). [provider] and [manager] are set only for a result that
+     * found root, granted or not, so a NOT_GRANTED result says which root solution withheld access
+     * and whether the user was asked.
+     */
+    fun trackRootCheckResult(
+        result: String,
+        trigger: String,
+        provider: String? = null,
+        manager: String? = null,
+    ) = track {
+        val params = buildMap {
+            put("result", result)
+            put("trigger", trigger)
+            if (provider != null) {
+                put("provider", provider)
+                put("manager", manager ?: provider)
+            }
+        }
+        TelemetryDeck.signal("rootCheckCompleted", params)
     }
 
     fun trackRootProvider(provider: String, manager: String?, version: String?) = track {
@@ -202,7 +223,7 @@ object Analytics {
     /** The explicit "Rate this app" link on the About screen was tapped. */
     fun trackRateLinkClicked() = track { TelemetryDeck.signal("rateLinkClicked") }
 
-    /** [source] is where the tip jar was opened from — "settings" or "support_card". */
+    /** [source] is where the tip jar was opened from: "settings" or "support_card". */
     fun trackTipJarOpened(source: String) = track {
         TelemetryDeck.signal(
             "tipJarOpened",
@@ -212,8 +233,8 @@ object Analytics {
 
     /**
      * The main screen's support card actually appeared (the gate opened *and* nothing outranked
-     * it). Reported from the UI rather than the gate so it can't claim a card the screen never drew
-     * — pair it with [trackTipJarOpened] to read the card's conversion.
+     * it). Reported from the UI rather than the gate so it can't claim a card the screen never
+     * drew. Pair it with [trackTipJarOpened] to read the card's conversion.
      *
      * One signal per process, so the count is distinct offers rather than appearances: a rotation,
      * or an update card handing the slot back, re-runs the reporting effect. `MainViewModel` holds
@@ -272,22 +293,28 @@ object Analytics {
         )
     }
 
-    /** Play Billing could not connect (e.g. no Play services). [code] is the response code. */
-    fun trackBillingUnavailable(code: String) = track {
-        TelemetryDeck.signal(
-            "billingUnavailable",
-            mapOf("code" to code),
-        )
+    /**
+     * The tip jar has nothing to offer. [reason] is the product query's Play response code,
+     * `"empty"` when the query succeeded but returned no products, or `"setup_<code>"` when Play
+     * Billing could not connect at all (e.g. no Play services).
+     *
+     * Once per process per reason. Billing reconnects on every return to the foreground, so the
+     * same failure would otherwise be reported each time the app is reopened.
+     */
+    fun trackTipProductsUnavailable(reason: String) {
+        if (!tipProductFailuresReported.add(reason)) return
+        track {
+            TelemetryDeck.signal(
+                "tipProductsUnavailable",
+                mapOf("reason" to reason),
+            )
+        }
     }
 
-    /** Tip products failed to load (query error, or none configured). */
-    fun trackTipProductsUnavailable(reason: String) = track {
-        TelemetryDeck.signal(
-            "tipProductsUnavailable",
-            mapOf("reason" to reason),
-        )
-    }
-
+    /**
+     * The device's actuator capabilities. Sent once per app version and Android version, by
+     * `BasicRootCheckerApplication`, because neither changes between launches.
+     */
     fun trackHapticCapabilities(
         hasVibrator: Boolean,
         primitiveClick: Boolean,
@@ -309,15 +336,24 @@ object Analytics {
     }
 
     /**
+     * The user moved the app between Android XR's spaces. [space] is `"full"` (the app owns the
+     * space and its screens are panels) or `"home"` (a flat window). A launch reports nothing,
+     * because the app always starts in Home Space.
+     */
+    fun trackXrSpaceChanged(space: String) = track {
+        TelemetryDeck.signal("xrSpaceChanged", mapOf("space" to space))
+    }
+
+    /**
      * One-shot per cold start: the device form factor, so the tablet / large-screen audience can be
      * sized (e.g. to decide whether the Baseline Profile should also cover the expanded-width
-     * dialog path). Idempotent within a process — only the first call emits, so a rotation,
+     * overlay path). Idempotent within a process: only the first call emits, so a rotation,
      * fold/unfold, or resize after launch can't inflate the count.
      *
-     * - [formFactor]: "phone" or "tablet", from the device's stable smallest width (≥600dp =
-     *   tablet).
-     * - [widthSizeClass]: the launch-time window width class — "compact", "medium", or "expanded".
-     *   "expanded" (≥840dp) is exactly when the secondary screens open as a dialog; a foldable
+     * - [formFactor]: "xr" for an Android XR headset, else "phone" or "tablet", from the device's
+     *   stable smallest width (≥600dp = tablet).
+     * - [widthSizeClass]: the launch-time window width class: "compact", "medium", or "expanded".
+     *   "expanded" (≥840dp) is exactly when the secondary screens open as an overlay; a foldable
      *   registers by its posture at launch (folded ≈ compact, unfolded ≈ expanded).
      */
     fun trackDeviceType(formFactor: String, widthSizeClass: String) {
@@ -334,3 +370,11 @@ object Analytics {
         }
     }
 }
+
+private const val MAX_CAUSE_DEPTH = 4
+
+/** The class names along [throwable]'s cause chain, outermost first, joined by " < ". */
+internal fun exceptionTypes(throwable: Throwable): String =
+    generateSequence(throwable) { it.cause?.takeIf { cause -> cause !== it } }
+        .take(MAX_CAUSE_DEPTH)
+        .joinToString(" < ") { it.javaClass.name }

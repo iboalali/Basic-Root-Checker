@@ -6,34 +6,26 @@ import android.content.Context
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
@@ -53,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -63,7 +56,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -93,6 +85,11 @@ import com.iboalali.basicrootchecker.data.RootProvider
 import com.iboalali.basicrootchecker.data.RootResult
 import com.iboalali.basicrootchecker.ui.theme.BasicRootCheckerTheme
 import com.iboalali.basicrootchecker.ui.tip.TipJarDialog
+import com.iboalali.basicrootchecker.ui.xr.AppDropdownMenu
+import com.iboalali.basicrootchecker.ui.xr.FullSpaceElevation
+import com.iboalali.basicrootchecker.ui.xr.FullSpaceToggle
+import com.iboalali.basicrootchecker.ui.xr.FullSpaceTopAppBar
+import com.iboalali.basicrootchecker.ui.xr.LocalInSpatialPanel
 import com.iboalali.basicrootchecker.update.AppUpdateEvent
 import com.iboalali.basicrootchecker.util.PreviewLocales
 import com.iboalali.haptics.compose.rememberHapticClick
@@ -100,7 +97,6 @@ import com.iboalali.haptics.compose.rememberHapticLongClick
 import com.iboalali.nav3.overlay.LocalDetailAnchors
 import com.iboalali.nav3.overlay.screenRect
 import com.iboalali.ui.menu.AppBarDropdownMenuItem
-import com.iboalali.ui.menu.HapticDropdownMenu
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
@@ -114,6 +110,7 @@ fun MainScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val tipProducts by viewModel.tipProducts.collectAsStateWithLifecycle()
+    val tipProductsLoadFailed by viewModel.tipProductsLoadFailed.collectAsStateWithLifecycle()
 
     // Report the meaningful first frame for accurate time-to-fully-drawn (TTFD): the device-info
     // is populated synchronously in the ViewModel's init, so this fires as soon as the main screen
@@ -125,6 +122,7 @@ fun MainScreen(
         onCheckRoot = viewModel::checkRoot,
         onRequestRoot = viewModel::requestRoot,
         onCheckRootDemo = viewModel::checkRootDemo,
+        onResultShown = viewModel::onResultShown,
         onDemoUpdateChoice = { choice ->
             when (choice) {
                 DebugUpdateChoice.AVAILABLE -> viewModel.demoUpdate(AppUpdateEvent.Available)
@@ -141,6 +139,8 @@ fun MainScreen(
         onNavigateToLicense = onNavigateToLicense,
         onNavigateToSettings = onNavigateToSettings,
         tipProducts = tipProducts,
+        tipProductsLoadFailed = tipProductsLoadFailed,
+        onRetryTipProducts = viewModel::onRetryTipProducts,
         onSupportPromptShown = viewModel::onSupportPromptShown,
         onSupportPromptOpened = viewModel::onSupportPromptOpened,
         onSupportPromptDismissed = viewModel::onSupportPromptDismissed,
@@ -162,8 +162,11 @@ fun MainScreenContent(
     onNavigateToLicense: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onCheckRootDemo: (RootResult) -> Unit = {},
+    onResultShown: (RootStatus) -> Unit = {},
     onDemoUpdateChoice: (DebugUpdateChoice) -> Unit = {},
     tipProducts: ImmutableList<TipProduct> = persistentListOf(),
+    tipProductsLoadFailed: Boolean = false,
+    onRetryTipProducts: () -> Unit = {},
     onSupportPromptShown: () -> Unit = {},
     onSupportPromptOpened: () -> Unit = {},
     onSupportPromptDismissed: () -> Unit = {},
@@ -179,12 +182,11 @@ fun MainScreenContent(
     var licenseItemRect by remember { mutableStateOf<Rect?>(null) }
     var settingsItemRect by remember { mutableStateOf<Rect?>(null) }
     var aboutItemRect by remember { mutableStateOf<Rect?>(null) }
-    var showDemoDialog by remember { mutableStateOf(false) }
-    var showUpdateDemoDialog by remember { mutableStateOf(false) }
-    var showTipDialog by remember { mutableStateOf(false) }
+    var showDemoDialog by rememberSaveable { mutableStateOf(false) }
+    var showUpdateDemoDialog by rememberSaveable { mutableStateOf(false) }
+    var showTipDialog by rememberSaveable { mutableStateOf(false) }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
-    val checkingText = stringResource(R.string.string_checking_for_root)
     val copiedText = stringResource(R.string.toast_content_copied)
     val appUpdatedText = stringResource(R.string.app_updated_snackbar)
 
@@ -195,165 +197,164 @@ fun MainScreenContent(
         }
     }
 
+    val topBarTitle: @Composable () -> Unit = {
+        Text(text = stringResource(R.string.app_name), textAlign = TextAlign.Center)
+    }
+    val topBarActions: @Composable RowScope.() -> Unit = {
+        FullSpaceToggle()
+        IconButton(
+            onClick = rememberHapticClick { menuExpanded = true },
+            modifier =
+                Modifier.testTag("overflow_menu").onGloballyPositioned {
+                    detailAnchors.overflowScreenRect = it.screenRect()
+                },
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.more_vert_24px),
+                contentDescription =
+                    stringResource(R.string.content_description_more_options),
+                // Held hidden while the detail overlay is up so its collapsing card can
+                // "become" this icon; the overlay restores it as it dismisses.
+                modifier =
+                    Modifier.graphicsLayer {
+                        alpha = if (detailAnchors.overflowIconVisible) 1f else 0f
+                    },
+            )
+        }
+        // Every onClick below is a plain lambda. AppBarDropdownMenuItem wraps it in
+        // rememberHapticClick itself, so wrapping here too would tick twice.
+        AppDropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            // Rounded corners to match the app's cards/FAB (Material3's default menu
+            // corner is much tighter).
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            AppBarDropdownMenuItem(
+                text = stringResource(R.string.action_license),
+                modifier =
+                    Modifier.testTag("menu_license").onGloballyPositioned {
+                        licenseItemRect = it.screenRect()
+                    },
+                leadingIcon = {
+                    Icon(
+                        painter =
+                            painterResource(R.drawable.ic_baseline_text_snippet_24),
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    detailAnchors.openOriginScreenRect = licenseItemRect
+                    menuExpanded = false
+                    onNavigateToLicense()
+                },
+            )
+            AppBarDropdownMenuItem(
+                text = stringResource(R.string.action_settings),
+                modifier =
+                    Modifier.testTag("menu_settings").onGloballyPositioned {
+                        settingsItemRect = it.screenRect()
+                    },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.settings_24px),
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    detailAnchors.openOriginScreenRect = settingsItemRect
+                    menuExpanded = false
+                    onNavigateToSettings()
+                },
+            )
+            AppBarDropdownMenuItem(
+                text = stringResource(R.string.action_about),
+                modifier =
+                    Modifier.testTag("menu_about").onGloballyPositioned {
+                        aboutItemRect = it.screenRect()
+                    },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_baseline_android_24),
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    detailAnchors.openOriginScreenRect = aboutItemRect
+                    menuExpanded = false
+                    onNavigateToAbout()
+                },
+            )
+            // Hidden while a video is being recorded. Filming needs a debug build, and
+            // neutralizing src/debug/res does not touch the controls the debug *code*
+            // adds: a how-to that opens this menu on camera would otherwise show two
+            // "Demo:" rows under a caption naming the item to tap.
+            if (BuildConfig.DEBUG && !DemoDeviceOverride.recording) {
+                AppBarDropdownMenuItem(
+                    text = "Demo: in-app update",
+                    onClick = {
+                        menuExpanded = false
+                        showUpdateDemoDialog = true
+                    },
+                )
+                AppBarDropdownMenuItem(
+                    text = "Demo: support card",
+                    onClick = {
+                        menuExpanded = false
+                        onDemoSupportPrompt()
+                    },
+                )
+            }
+        }
+    }
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        textAlign = TextAlign.Center,
-                    )
-                },
-                actions = {
-                    IconButton(
-                        onClick = rememberHapticClick { menuExpanded = true },
-                        modifier =
-                            Modifier.testTag("overflow_menu").onGloballyPositioned {
-                                detailAnchors.overflowScreenRect = it.screenRect()
-                            },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.more_vert_24px),
-                            contentDescription =
-                                stringResource(R.string.content_description_more_options),
-                            // Held hidden while the detail overlay is up so its collapsing card can
-                            // "become" this icon; the overlay restores it as it dismisses.
-                            modifier =
-                                Modifier.graphicsLayer {
-                                    alpha = if (detailAnchors.overflowIconVisible) 1f else 0f
-                                },
-                        )
-                    }
-                    // HapticDropdownMenu, not DropdownMenu: it re-enables testTagsAsResourceId
-                    // across the popup boundary, which this call site used to do by hand. Every
-                    // onClick below is a plain lambda. AppBarDropdownMenuItem wraps it in
-                    // rememberHapticClick itself, so wrapping here too would tick twice.
-                    HapticDropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        // Rounded corners to match the app's cards/FAB (Material3's default menu
-                        // corner is much tighter).
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        AppBarDropdownMenuItem(
-                            text = stringResource(R.string.action_license),
-                            modifier =
-                                Modifier.testTag("menu_license").onGloballyPositioned {
-                                    licenseItemRect = it.screenRect()
-                                },
-                            leadingIcon = {
-                                Icon(
-                                    painter =
-                                        painterResource(R.drawable.ic_baseline_text_snippet_24),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                detailAnchors.openOriginScreenRect = licenseItemRect
-                                menuExpanded = false
-                                onNavigateToLicense()
-                            },
-                        )
-                        AppBarDropdownMenuItem(
-                            text = stringResource(R.string.action_settings),
-                            modifier =
-                                Modifier.testTag("menu_settings").onGloballyPositioned {
-                                    settingsItemRect = it.screenRect()
-                                },
-                            leadingIcon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.settings_24px),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                detailAnchors.openOriginScreenRect = settingsItemRect
-                                menuExpanded = false
-                                onNavigateToSettings()
-                            },
-                        )
-                        AppBarDropdownMenuItem(
-                            text = stringResource(R.string.action_about),
-                            modifier =
-                                Modifier.testTag("menu_about").onGloballyPositioned {
-                                    aboutItemRect = it.screenRect()
-                                },
-                            leadingIcon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_baseline_android_24),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                detailAnchors.openOriginScreenRect = aboutItemRect
-                                menuExpanded = false
-                                onNavigateToAbout()
-                            },
-                        )
-                        // Hidden while a video is being recorded. Filming needs a debug build, and
-                        // neutralizing src/debug/res does not touch the controls the debug *code*
-                        // adds: a how-to that opens this menu on camera would otherwise show two
-                        // "Demo:" rows under a caption naming the item to tap.
-                        if (BuildConfig.DEBUG && !DemoDeviceOverride.recording) {
-                            AppBarDropdownMenuItem(
-                                text = "Demo: in-app update",
-                                onClick = {
-                                    menuExpanded = false
-                                    showUpdateDemoDialog = true
-                                },
-                            )
-                            AppBarDropdownMenuItem(
-                                text = "Demo: support card",
-                                onClick = {
-                                    menuExpanded = false
-                                    onDemoSupportPrompt()
-                                },
-                            )
-                        }
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
+            if (LocalInSpatialPanel.current) {
+                FullSpaceTopAppBar(title = topBarTitle, actions = topBarActions)
+            } else {
+                CenterAlignedTopAppBar(
+                    title = topBarTitle,
+                    actions = topBarActions,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick =
-                    rememberHapticClick {
-                        // An armed result takes the RELEASE path (snackbar, spinner, result
-                        // animation, outcome haptic) with only the answer decided in advance, so
-                        // a recording shows what a real user sees. The picker is the interactive
-                        // fallback when nothing was armed.
-                        //
-                        // Except while recording. On a genuinely rooted emulator the answer does
-                        // not need arming, and a developer picker in the middle of the shot is the
-                        // one thing the armed path exists to avoid.
-                        val armed = if (BuildConfig.DEBUG) DemoRootOverride.armed else null
-                        when {
-                            armed != null -> {
-                                onCheckRootDemo(armed)
-                                scope.launch { snackbarHostState.showSnackbar(checkingText) }
-                            }
+            FullSpaceElevation {
+                FloatingActionButton(
+                    onClick =
+                        rememberHapticClick {
+                            // An armed result takes the RELEASE path (spinner, result animation,
+                            // outcome haptic) with only the answer decided in advance, so a
+                            // recording shows what a real user sees. The picker is the interactive
+                            // fallback when nothing was armed.
+                            //
+                            // Except while recording. On a genuinely rooted emulator the answer
+                            // does not need arming, and a developer picker in the middle of the
+                            // shot is the one thing the armed path exists to avoid.
+                            val armed = if (BuildConfig.DEBUG) DemoRootOverride.armed else null
+                            when {
+                                armed != null -> onCheckRootDemo(armed)
 
-                            BuildConfig.DEBUG && !DemoDeviceOverride.recording ->
-                                showDemoDialog = true
+                                BuildConfig.DEBUG && !DemoDeviceOverride.recording ->
+                                    showDemoDialog = true
 
-                            else -> {
-                                onCheckRoot()
-                                scope.launch { snackbarHostState.showSnackbar(checkingText) }
+                                else -> onCheckRoot()
                             }
-                        }
-                    },
-                modifier = Modifier.testTag("check_fab"),
-                shape = RoundedCornerShape(16.dp),
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_baseline_tag_24),
-                    contentDescription =
-                        stringResource(R.string.content_description_check_for_root),
-                )
+                        },
+                    modifier = Modifier.testTag("check_fab"),
+                    shape = RoundedCornerShape(16.dp),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_baseline_tag_24),
+                        contentDescription =
+                            stringResource(R.string.content_description_check_for_root),
+                    )
+                }
             }
         },
         snackbarHost = {
@@ -383,7 +384,6 @@ fun MainScreenContent(
         ) {
             Spacer(Modifier.height(16.dp))
 
-            // Root Status Card
             OutlinedCard(
                 modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
                 colors = CardDefaults.cardColors(),
@@ -394,91 +394,7 @@ fun MainScreenContent(
                     modifier = Modifier.fillMaxWidth().padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    AnimatedContent(
-                        targetState = uiState.rootStatus,
-                        transitionSpec = {
-                            (fadeIn(tween(300)) +
-                                    scaleIn(
-                                        spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessLow,
-                                        ),
-                                        initialScale = 0.6f,
-                                    ))
-                                .togetherWith(
-                                    fadeOut(tween(200)) +
-                                        scaleOut(
-                                            tween(200),
-                                            targetScale = 0.6f,
-                                        )
-                                )
-                        },
-                        label = "statusIcon",
-                    ) { status ->
-                        Box(
-                            modifier = Modifier.size(96.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            when (status) {
-                                RootStatus.CHECKING -> {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(88.dp),
-                                        strokeWidth = 6.dp,
-                                    )
-                                }
-
-                                else -> {
-                                    val imageRes =
-                                        when (status) {
-                                            RootStatus.ROOTED -> R.drawable.ic_success_c
-                                            RootStatus.NOT_ROOTED,
-                                            RootStatus.UNKNOWN -> R.drawable.ic_fail_c
-                                            RootStatus.NOT_GRANTED -> R.drawable.ic_unknown_c
-                                            else -> R.drawable.ic_unknown_c
-                                        }
-                                    val isResult =
-                                        status == RootStatus.ROOTED ||
-                                            status == RootStatus.NOT_ROOTED ||
-                                            status == RootStatus.UNKNOWN ||
-                                            status == RootStatus.NOT_GRANTED
-                                    // Start at full scale when rendered by a preview/screenshot
-                                    // tool
-                                    // (LaunchedEffect-driven enter animations don't advance there,
-                                    // so
-                                    // the icon would otherwise stay scaled to 0 and be invisible).
-                                    val inInspection = LocalInspectionMode.current
-                                    val scale = remember {
-                                        Animatable(if (isResult && !inInspection) 0f else 1f)
-                                    }
-                                    LaunchedEffect(Unit) {
-                                        if (isResult) {
-                                            scale.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec =
-                                                    spring(
-                                                        dampingRatio =
-                                                            Spring.DampingRatioMediumBouncy,
-                                                        stiffness = Spring.StiffnessMediumLow,
-                                                    ),
-                                            )
-                                        }
-                                    }
-                                    Image(
-                                        // Decorative: the status text below (a live region)
-                                        // already conveys the result, so a generic icon
-                                        // description would just be announced redundantly.
-                                        painter = painterResource(imageRes),
-                                        contentDescription = null,
-                                        modifier =
-                                            Modifier.size(96.dp).graphicsLayer {
-                                                scaleX = scale.value
-                                                scaleY = scale.value
-                                            },
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    RootStatusIcon(status = uiState.rootStatus, onSettled = onResultShown)
 
                     Spacer(Modifier.height(24.dp))
 
@@ -605,9 +521,6 @@ fun MainScreenContent(
                                         if (BuildConfig.DEBUG) DemoRootOverride.armed else null
                                     if (armed != null) {
                                         onCheckRootDemo(armed)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(checkingText)
-                                        }
                                     } else {
                                         onRequestRoot()
                                     }
@@ -623,7 +536,6 @@ fun MainScreenContent(
             Spacer(Modifier.height(24.dp))
 
             if (uiState.updateStatus !is AppUpdateEvent.None) {
-                // Update Card (hidden when updateStatus is None)
                 UpdateCard(
                     updateStatus = uiState.updateStatus,
                     onUpdateClick = onUpdateRequested,
@@ -632,8 +544,8 @@ fun MainScreenContent(
                 Spacer(Modifier.height(24.dp))
             }
 
-            // Support Card. SupportGate already kept this out of the review prompt's session; the
-            // second condition hands the slot to an update that arrived *after* the card appeared,
+            // SupportGate already keeps this out of the review prompt's session. The second
+            // condition hands the slot to an update that arrived *after* the card appeared,
             // since that card is functional and time-sensitive while the ask can wait for the next
             // check. Reporting "shown" from here (not the gate) keeps the signal honest.
             val showSupportCard =
@@ -653,7 +565,6 @@ fun MainScreenContent(
                 }
             }
 
-            // Device Info Card
             OutlinedCard(
                 modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
                 colors = CardDefaults.cardColors(),
@@ -695,7 +606,9 @@ fun MainScreenContent(
                     }
                     DeviceInfoText(
                         label = stringResource(R.string.label_android_version),
-                        text = uiState.androidVersion,
+                        text =
+                            "${stringResource(R.string.textViewAndroidVersion)} " +
+                                uiState.androidVersionName,
                         contentDescription =
                             stringResource(R.string.content_description_android_version),
                         onCopied = { scope.launch { snackbarHostState.showSnackbar(copiedText) } },
@@ -705,7 +618,6 @@ fun MainScreenContent(
 
             Spacer(Modifier.height(24.dp))
 
-            // Disclaimer Card
             OutlinedCard(
                 modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
                 colors = CardDefaults.cardColors(),
@@ -731,6 +643,8 @@ fun MainScreenContent(
         // app-wide by AppRoot rather than by this screen.
         TipJarDialog(
             products = tipProducts,
+            loadFailed = tipProductsLoadFailed,
+            onRetry = onRetryTipProducts,
             onSelect = {
                 showTipDialog = false
                 onTipSelected(it)
@@ -744,12 +658,10 @@ fun MainScreenContent(
             onSelectResult = { result ->
                 showDemoDialog = false
                 onCheckRootDemo(result)
-                scope.launch { snackbarHostState.showSnackbar(checkingText) }
             },
             onRealCheck = {
                 showDemoDialog = false
                 onCheckRoot()
-                scope.launch { snackbarHostState.showSnackbar(checkingText) }
             },
             onDismiss = { showDemoDialog = false },
         )
@@ -824,7 +736,7 @@ private fun MainScreenNotCheckedPreview() {
                     rootStatus = RootStatus.NOT_CHECKED,
                     deviceMarketingName = "Pixel 8 Pro",
                     deviceModelName = "husky",
-                    androidVersion = "Android 16",
+                    androidVersionName = "16",
                 ),
             onCheckRoot = {},
             onRequestRoot = {},
@@ -848,7 +760,7 @@ private fun MainScreenCheckingPreview() {
                     rootStatus = RootStatus.CHECKING,
                     deviceMarketingName = "Pixel 8 Pro",
                     deviceModelName = "husky",
-                    androidVersion = "Android 16",
+                    androidVersionName = "16",
                 ),
             onCheckRoot = {},
             onRequestRoot = {},
@@ -874,7 +786,7 @@ private fun MainScreenRootedPreview() {
                     rootProviderVersion = "27.0",
                     deviceMarketingName = "Pixel 8 Pro",
                     deviceModelName = "husky",
-                    androidVersion = "Android 16",
+                    androidVersionName = "16",
                 ),
             onCheckRoot = {},
             onRequestRoot = {},
@@ -898,7 +810,7 @@ private fun MainScreenLocalesPreview() {
                     rootStatus = RootStatus.NOT_CHECKED,
                     deviceMarketingName = "Pixel 8 Pro",
                     deviceModelName = "husky",
-                    androidVersion = "Android 16",
+                    androidVersionName = "16",
                 ),
             onCheckRoot = {},
             onRequestRoot = {},
@@ -924,7 +836,7 @@ private fun MainScreenNotGrantedPreview() {
                     rootManager = RootManager.SUKISU_ULTRA,
                     deviceMarketingName = "Pixel 8 Pro",
                     deviceModelName = "husky",
-                    androidVersion = "Android 16",
+                    androidVersionName = "16",
                 ),
             onCheckRoot = {},
             onRequestRoot = {},
@@ -951,7 +863,7 @@ private fun MainScreenNotRootedPreview() {
                     rootStatus = RootStatus.NOT_ROOTED,
                     deviceMarketingName = "Pixel 8 Pro",
                     deviceModelName = "husky",
-                    androidVersion = "Android 16",
+                    androidVersionName = "16",
                 ),
             onCheckRoot = {},
             onRequestRoot = {},

@@ -43,8 +43,11 @@ import androidx.compose.ui.tooling.preview.PreviewDynamicColors
 import androidx.compose.ui.tooling.preview.PreviewFontScale
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.core.text.BidiFormatter
+import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.iboalali.appcatalog.ui.OtherApp
@@ -55,15 +58,18 @@ import com.iboalali.basicrootchecker.ui.theme.BasicRootCheckerTheme
 import com.iboalali.basicrootchecker.util.DeviceInfo
 import com.iboalali.basicrootchecker.util.PreviewLocales
 import com.iboalali.basicrootchecker.util.openPlayStoreListing
+import com.iboalali.basicrootchecker.util.startViewIntent
 import com.iboalali.haptics.compose.rememberHapticClick
 import com.iboalali.nav3.overlay.DetailNavigationIcon
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
+/** Shown as the email row's handle and used as the `mailto:` target, so the two cannot drift. */
+private const val CONTACT_EMAIL = "contact@iboalali.com"
+
 @Composable
 fun AboutScreen(onNavigateBack: () -> Unit) {
-    // Read-only: the catalog fetch is owned by MainActivity (kicked off at app start). This screen
-    // just observes the already-loaded "Other apps" list.
+    // Read-only: the catalog fetch is owned by MainActivity, which starts it at app start.
     val viewModel: AboutViewModel = viewModel()
     val otherApps by viewModel.otherApps.collectAsStateWithLifecycle()
     AboutScreenContent(otherApps = otherApps, onNavigateBack = onNavigateBack)
@@ -80,11 +86,29 @@ internal fun AboutScreenContent(
 
     val openUri: (String, String) -> Unit = { platform, uri ->
         Analytics.trackSocialLinkClicked(platform)
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri.toUri()))
+        context.startViewIntent(uri)
     }
 
-    // True on Google Play builds (false on FOSS, where there's no Play Store to rate on). Safe cast
-    // so Compose previews — whose context isn't the app's Application — fall back to hidden.
+    /**
+     * Opens a mail draft with the app's name already in the subject, so mail about three apps that
+     * share one address arrives sorted.
+     *
+     * `ACTION_SENDTO` on a `mailto:` URI is what keeps the chooser to mail apps and what carries
+     * [Intent.EXTRA_SUBJECT]; `ACTION_VIEW` reaches more handlers but drops the extra. A device with
+     * no mail app then has nothing to start, which throws rather than showing an empty chooser, so
+     * the tap does nothing there instead of crashing the screen.
+     */
+    val emailSubject = stringResource(R.string.app_name)
+    val openEmail: () -> Unit = {
+        Analytics.trackSocialLinkClicked("email")
+        val draft =
+            Intent(Intent.ACTION_SENDTO, "mailto:$CONTACT_EMAIL".toUri())
+                .putExtra(Intent.EXTRA_SUBJECT, emailSubject)
+        runCatching { context.startActivity(draft) }
+    }
+
+    // Safe cast so Compose previews, whose context isn't the app's Application, fall back to
+    // hidden.
     val rateAvailable = remember {
         (context.applicationContext as? BasicRootCheckerApplication)
             ?.reviewController
@@ -96,10 +120,10 @@ internal fun AboutScreenContent(
         topBar = {
             LargeTopAppBar(
                 title = { Text(stringResource(R.string.action_about)) },
-                // Back-arrow when pushed full-screen; a close (X) when shown as a dialog over the
-                // main screen on large screens (see LocalDetailNavIcon). Glyphs and content
-                // descriptions come from LocalDetailOverlayStyle, and the haptic tap is the shared
-                // component's — onNavigateBack goes in unwrapped.
+                // Back arrow when pushed full-screen, a close (X) when shown as an overlay over the
+                // main screen on large screens. Glyphs and content descriptions come from
+                // LocalDetailOverlayStyle, and the shared component adds the haptic tap, so
+                // onNavigateBack goes in unwrapped.
                 navigationIcon = { DetailNavigationIcon(onBack = onNavigateBack) },
                 scrollBehavior = scrollBehavior,
             )
@@ -171,8 +195,8 @@ internal fun AboutScreenContent(
                         SocialLinkRow(
                             iconRes = R.drawable.alternate_email_24px,
                             label = stringResource(R.string.about_link_email),
-                            handle = "contact@iboalali.com",
-                            onClick = { openUri("email", "mailto:contact@iboalali.com") },
+                            handle = CONTACT_EMAIL,
+                            onClick = openEmail,
                         )
                         SocialLinkDivider()
                         SocialLinkRow(
@@ -263,8 +287,12 @@ private fun SocialLinkRow(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
             )
+            // Handles are Latin. Unwrapped, an RTL layout moves a leading "@" to the far end.
+            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             Text(
-                text = handle,
+                text =
+                    BidiFormatter.getInstance(isRtl)
+                        .unicodeWrap(handle, TextDirectionHeuristicsCompat.LTR),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -1,10 +1,17 @@
 package com.iboalali.basicrootchecker.screenshots
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 import com.iboalali.appcatalog.ui.OtherApp
 import com.iboalali.basicrootchecker.billing.TipProduct
@@ -16,22 +23,27 @@ import com.iboalali.basicrootchecker.ui.license.LicenseScreen
 import com.iboalali.basicrootchecker.ui.main.MainScreenContent
 import com.iboalali.basicrootchecker.ui.main.MainUiState
 import com.iboalali.basicrootchecker.ui.main.RootStatus
+import com.iboalali.basicrootchecker.ui.main.RootStatusIcon
 import com.iboalali.basicrootchecker.ui.settings.SettingsScreenContent
 import com.iboalali.basicrootchecker.ui.theme.BasicRootCheckerTheme
 import com.iboalali.basicrootchecker.update.AppUpdateEvent
 import com.iboalali.nav3.overlay.DetailCard
 import com.iboalali.previews.matrix.PreviewPlayStorePhone
+import com.iboalali.previews.matrix.PreviewPlayStorePhoneExtraLocales
 import com.iboalali.previews.matrix.PreviewPlayStoreTablet10
+import com.iboalali.previews.matrix.PreviewPlayStoreTablet10ExtraLocales
 import com.iboalali.previews.matrix.PreviewPlayStoreTablet7
+import com.iboalali.previews.matrix.PreviewPlayStoreTablet7ExtraLocales
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 
 /**
  * Compose screenshots, rendered on the JVM via Layoutlib (no device). Two kinds live here:
- * - **Listing shots**, which double as the Play Store upload — everything below except the update
- *   flow. The matrices are split per Play Console slot, as described next.
- * - **Regression-only shots** for states the store should never show, currently the in-app update
- *   card. `render.excludeShots` in "Play Store/store.json" keeps these out of the export.
+ * - **Listing shots**, which double as the Play Store upload: everything below except the update
+ *   flow and the status icons.
+ * - **Regression-only shots** for states the store should never show: the in-app update card, and
+ *   every state of the root status icon. `render.excludeShots` in "Play Store/store.json" keeps
+ *   these out of the export.
  *
  * The matrices are split per Play Console slot because the app's navigation is adaptive at the
  * 840dp width breakpoint (see `AppNavigation`):
@@ -39,11 +51,18 @@ import kotlinx.collections.immutable.persistentSetOf
  *   840dp): each secondary screen renders **single-pane / full-screen**, one `@PreviewTest` per
  *   screen with both annotations so the same shot renders at phone and 7-inch sizes.
  * - **10-inch** ([PreviewPlayStoreTablet10], landscape 1280dp ≥ 840dp): the secondary screens
- *   render as a **dialog card over the dimmed main screen** (`*DialogShot`) via the same
- *   [DetailCard] the custom `DetailOverlayScene` uses at expanded width — at its resting open
- *   state, since the overlay's container transform is motion the renderer can't advance. The main
- *   screen stays single-pane at every width, so its shots ([MainRootedShot] / [MainNotCheckedShot])
- *   use all three matrices.
+ *   render as a **card over the dimmed main screen** (`*DialogShot`) through the same
+ *   [DetailCard] the overlay scene uses at expanded width. It renders at its resting open state,
+ *   because the renderer can't advance the overlay's container transform. The main screen stays
+ *   single-pane at every width, so its shots ([MainRootedShot] / [MainNotCheckedShot]) use all
+ *   three matrices.
+ *
+ * Each base matrix covers en/ar/de/es/ru, and a `*ExtraLocales` sibling adds nl/zh/ms/ta at the
+ * same device specs. Every listing shot carries both halves, so the store gets all nine languages.
+ * The update-card shots carry only the base five: they are never uploaded, and four more locales of
+ * a card nobody sees would be 32 reference images earning nothing. The split keeps the extra
+ * locales opt-in for the other two apps, which take the same module and have none of these
+ * translations.
  *
  * Generate / update with `./gradlew :app:updateGplayDebugScreenshotTest`; references land under
  * `app/src/screenshotTestGplayDebug/reference/.../ScreenshotTestsKt/` as
@@ -52,7 +71,7 @@ import kotlinx.collections.immutable.persistentSetOf
  * are `public`/`internal`) with fixed sample state, so output is deterministic.
  */
 
-// ---- Reusable screen content (shared by the single-pane shots and the tablet dialogs) -----------
+// Screen content shared by the single-pane shots and the tablet cards.
 
 @Composable
 private fun MainNotChecked() {
@@ -62,7 +81,7 @@ private fun MainNotChecked() {
                 rootStatus = RootStatus.NOT_CHECKED,
                 deviceMarketingName = "Pixel 8 Pro",
                 deviceModelName = "husky",
-                androidVersion = "Android 16",
+                androidVersionName = "16",
             ),
         onCheckRoot = {},
         onRequestRoot = {},
@@ -85,7 +104,7 @@ private fun MainRooted() {
                 rootProviderVersion = "27.0",
                 deviceMarketingName = "Pixel 8 Pro",
                 deviceModelName = "husky",
-                androidVersion = "Android 16",
+                androidVersionName = "16",
             ),
         onCheckRoot = {},
         onRequestRoot = {},
@@ -101,8 +120,8 @@ private fun MainRooted() {
 /**
  * The main screen with the in-app update card in [updateStatus]. Built on the not-checked state,
  * which is where an update card is actually met: the update check runs at launch, before anyone has
- * tapped the FAB. That also keeps these shots about the card — the root-result rendering is already
- * covered by [MainRootedShot].
+ * tapped the FAB. That also keeps these shots about the card, since [MainRootedShot] already
+ * covers the root-result rendering.
  */
 @Composable
 private fun MainWithUpdate(updateStatus: AppUpdateEvent) {
@@ -112,7 +131,7 @@ private fun MainWithUpdate(updateStatus: AppUpdateEvent) {
                 rootStatus = RootStatus.NOT_CHECKED,
                 deviceMarketingName = "Pixel 8 Pro",
                 deviceModelName = "husky",
-                androidVersion = "Android 16",
+                androidVersionName = "16",
                 updateStatus = updateStatus,
             ),
         onCheckRoot = {},
@@ -190,8 +209,8 @@ private fun License() {
 
 /**
  * A secondary screen as the app shows it on a large screen (≥840dp): a centered rounded card over
- * the dimmed main screen. Renders the same [DetailCard] the live `DetailOverlayScene` uses (so this
- * regression baseline stays representative), at its resting open state — full scrim, no drag
+ * the dimmed main screen. Renders the same [DetailCard] the live overlay scene uses, so this
+ * regression baseline stays representative, at its resting open state: full scrim, no drag
  * offset. [DetailCard] provides `LocalDetailNavIcon = CLOSE`, so the screen draws the close (✕)
  * icon.
  */
@@ -203,13 +222,15 @@ private fun DialogOverMain(content: @Composable () -> Unit) {
     }
 }
 
-// ---- Main screen — single-pane at every width, so it spans all three matrices
-// --------------------
+// Main screen: single-pane at every width, so it spans all three matrices.
 
 @PreviewTest
 @PreviewPlayStorePhone
+@PreviewPlayStorePhoneExtraLocales
 @PreviewPlayStoreTablet7
+@PreviewPlayStoreTablet7ExtraLocales
 @PreviewPlayStoreTablet10
+@PreviewPlayStoreTablet10ExtraLocales
 @Composable
 fun MainNotCheckedShot() {
     BasicRootCheckerTheme { MainNotChecked() }
@@ -217,15 +238,17 @@ fun MainNotCheckedShot() {
 
 @PreviewTest
 @PreviewPlayStorePhone
+@PreviewPlayStorePhoneExtraLocales
 @PreviewPlayStoreTablet7
+@PreviewPlayStoreTablet7ExtraLocales
 @PreviewPlayStoreTablet10
+@PreviewPlayStoreTablet10ExtraLocales
 @Composable
 fun MainRootedShot() {
     BasicRootCheckerTheme { MainRooted() }
 }
 
-// ---- In-app update flow — regression only, never uploaded
-// ----------------------------------------
+// In-app update flow: regression only, never uploaded.
 
 /*
  * Every state the update card can be in, which is otherwise reachable only through the debug
@@ -237,9 +260,9 @@ fun MainRootedShot() {
  * 800dp landscape height is the least vertical room the column ever gets. Tablet7 is capped-width
  * and tall, so it adds nothing either of those two doesn't already show.
  *
- * These are a regression baseline, not store copy — an update prompt does not sell the app. They
- * are listed in `render.excludeShots` in "Play Store/store.json", which keeps them out of the
- * export that feeds the Play Console.
+ * These are a regression baseline, not store copy, because an update prompt does not sell the
+ * app. They are listed in `render.excludeShots` in "Play Store/store.json", which keeps them out of
+ * the export that feeds the Play Console.
  */
 
 @PreviewTest
@@ -274,7 +297,7 @@ fun UpdateDownloadedShot() {
     BasicRootCheckerTheme { MainWithUpdate(AppUpdateEvent.Downloaded) }
 }
 
-/** The error code is not rendered — the card shows one generic line — so any value will do. */
+/** The card shows one generic line and never renders the error code, so any value will do. */
 @PreviewTest
 @PreviewPlayStorePhone
 @PreviewPlayStoreTablet10
@@ -283,12 +306,34 @@ fun UpdateFailedShot() {
     BasicRootCheckerTheme { MainWithUpdate(AppUpdateEvent.Failed(errorCode = -100)) }
 }
 
-// ---- Secondary screens, single-pane (phone + 7-inch, < 840dp)
-// ------------------------------------
+/**
+ * Every state of the status icon at rest, light and dark. The listing shots show only two of them,
+ * and the result colors are the part of the theme most likely to drift.
+ */
+@PreviewTest
+@PreviewLightDark
+@Composable
+fun RootStatusIconsShot() {
+    BasicRootCheckerTheme {
+        Surface {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                RootStatus.entries.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        row.forEach { RootStatusIcon(status = it, onSettled = {}) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Secondary screens, single-pane (phone + 7-inch, < 840dp).
 
 @PreviewTest
 @PreviewPlayStorePhone
+@PreviewPlayStorePhoneExtraLocales
 @PreviewPlayStoreTablet7
+@PreviewPlayStoreTablet7ExtraLocales
 @Composable
 fun SettingsShot() {
     BasicRootCheckerTheme { Settings() }
@@ -296,7 +341,9 @@ fun SettingsShot() {
 
 @PreviewTest
 @PreviewPlayStorePhone
+@PreviewPlayStorePhoneExtraLocales
 @PreviewPlayStoreTablet7
+@PreviewPlayStoreTablet7ExtraLocales
 @Composable
 fun AboutShot() {
     BasicRootCheckerTheme { About() }
@@ -304,17 +351,19 @@ fun AboutShot() {
 
 @PreviewTest
 @PreviewPlayStorePhone
+@PreviewPlayStorePhoneExtraLocales
 @PreviewPlayStoreTablet7
+@PreviewPlayStoreTablet7ExtraLocales
 @Composable
 fun LicenseShot() {
     BasicRootCheckerTheme { License() }
 }
 
-// ---- Secondary screens on the 10-inch tablet (≥840dp) — dialog over the dimmed main screen
-// --------
+// Secondary screens on the 10-inch tablet (≥840dp), as a card over the dimmed main screen.
 
 @PreviewTest
 @PreviewPlayStoreTablet10
+@PreviewPlayStoreTablet10ExtraLocales
 @Composable
 fun SettingsDialogShot() {
     BasicRootCheckerTheme { DialogOverMain { Settings() } }
@@ -322,6 +371,7 @@ fun SettingsDialogShot() {
 
 @PreviewTest
 @PreviewPlayStoreTablet10
+@PreviewPlayStoreTablet10ExtraLocales
 @Composable
 fun AboutDialogShot() {
     BasicRootCheckerTheme { DialogOverMain { About() } }
@@ -329,6 +379,7 @@ fun AboutDialogShot() {
 
 @PreviewTest
 @PreviewPlayStoreTablet10
+@PreviewPlayStoreTablet10ExtraLocales
 @Composable
 fun LicenseDialogShot() {
     BasicRootCheckerTheme { DialogOverMain { License() } }
