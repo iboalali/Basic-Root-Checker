@@ -16,6 +16,13 @@ Two flavors: `gplay` (tip jar, in-app updates, in-app review) and `foss` (no Goo
 
 **GitHub**: `github.com/iboalali/Basic-Root-Checker`, default branch `main`. Use `gh`; the `glab` note in the global instructions does not apply here.
 
+## Branches and releases
+
+- **Work happens on `main`.** Commit there directly. `main` must stay releasable, so an unfinished feature stays hidden or on a short-lived branch, which is only for risky or experimental work.
+- **A release gets a branch.** Cut `release/x.y` from `main` and tag the exact commit that ships as `vx.y.z` (annotated).
+- **After the cut, open the next cycle on `main`:** raise `versionCode` and `versionName` in `app/build.gradle.kts`. Play accepts each version code once.
+- **A hotfix lands on `main` first**, then gets cherry-picked to `release/x.y` with its own version code and tag. Release branches are never merged back.
+
 ## Definition of done
 
 Covered by the shared `definition-of-done` skill (changelog, release notes, screenshot test, Baseline Profile journey, accessibility, haptics, store assets). Don't restate it here.
